@@ -30,6 +30,7 @@
 #include "tree/phylosupertreeunlinked.h"
 #include "tree/phylosuperhmm.h"
 #include "phyloanalysis.h"
+#include "treeqmc.h"
 #include "alignment/alignment.h"
 #include "alignment/superalignment.h"
 #include "alignment/superalignmentunlinked.h"
@@ -4017,7 +4018,8 @@ void runTreeReconstruction(Params &params, IQTree* &iqtree) {
     if (params.gbo_replicates && params.online_bootstrap && params.print_ufboot_trees)
         iqtree->writeUFBootTrees(params);
 
-    if (iqtree->rooted && params.gbo_replicates && params.online_bootstrap) {
+    if (iqtree->rooted && params.gbo_replicates && params.online_bootstrap &&
+        !(params.tree_qmc && iqtree->isSuperTreeUnlinked())) {
         cout << "Computing rootstrap supports..." << endl;
         string saved = iqtree->getTreeString();
         MTreeSet trees;
@@ -5383,6 +5385,12 @@ void runPhyloAnalysis(Params &params, Checkpoint *checkpoint, IQTree *&tree, Ali
             tree->insertTaxa(tree->removed_seqs, tree->twin_seqs);
             tree->printResultTree();
         }
+        if (!params.tree_qmc_output.empty()) {
+            auto *gene_trees = dynamic_cast<PhyloSuperTreeUnlinked *>(tree);
+            if (!gene_trees)
+                outError("TREE-QMC requires separate gene trees from the partition searches");
+            summarizeTreeQmcPartitionTrees(*gene_trees, params);
+        }
         if (create_model_info)
             delete model_info;
 
@@ -5400,7 +5408,8 @@ void runPhyloAnalysis(Params &params, Checkpoint *checkpoint, IQTree *&tree, Ali
 //    }
 
     if(verbose_mode >= VB_MED){
-        if(tree->isSuperTree() && params.partition_type != BRLEN_OPTIMIZE){
+        if (tree->isSuperTree() && params.partition_type != BRLEN_OPTIMIZE &&
+            params.partition_type != TOPO_UNLINKED) {
             ((PhyloSuperTreePlen*) tree)->printNNIcasesNUM();
         }
     }

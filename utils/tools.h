@@ -947,9 +947,9 @@ public:
     char *aln_file;
 
     bool tree_qmc;
-    const char *tree_qmc_file;
+    bool tree_qmc_write_gene_trees;
+    std::string tree_qmc_output;
     std::string tree_qmc_weighting;
-    double tree_qmc_support_max;
 
     /** true if sequential phylip format is used, default: false (interleaved format) */
     bool phylip_sequential_format;

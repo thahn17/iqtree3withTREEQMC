@@ -34,7 +34,7 @@ Key features of IQ-TREE
     allows to simulate sequence alignments under more realistic models than
     Seq-Gen and INDELible ([Ly-Trong et al., 2023]).
 * __Phylogenetic testing__: Several fast branch tests like SH-aLRT and aBayes test ([Anisimova et al., 2011]) and tree topology tests like the approximately unbiased (AU) test ([Shimodaira, 2002]).
-* __Species tree inference__: Infer species trees from Newick gene trees or alignment sites with TREE-QMC ([Han and Molloy, 2023]), with optional branch weighting for gene trees ([Han and Molloy, 2025]).
+* __Species tree inference__: Infer species trees from alignment sites or from maximum likelihood gene trees inferred for each partition with TREE-QMC ([Han and Molloy, 2023]). The partitioned workflow supports gene tree branch weighting ([Han and Molloy, 2025]).
 
 
 The strength of IQ-TREE is the availability of a wide variety of phylogenetic models:
@@ -122,8 +122,8 @@ When using TREE-QMC please cite:
   Improving quartet graph construction for scalable and accurate species tree estimation from gene trees.
   _Genome Res._, 33:1042-1052. <https://doi.org/10.1101/gr.277629.122>
 
-When using "--tree-qmc-weighting support", "--tree-qmc-weighting length", or
-"--tree-qmc-weighting hybrid", please also cite:
+When using branch length, bootstrap support, or hybrid weighting in partitioned
+TREE-QMC (`--tree-qmc-weighting length`, `support`, or `hybrid`), please also cite:
 
 * Y. Han, E.K. Molloy (2025)
   Improved robustness to gene tree incompleteness, estimation errors, and systematic homology errors with weighted TREE-QMC.

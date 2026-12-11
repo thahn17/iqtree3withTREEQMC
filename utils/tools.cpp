@@ -1167,25 +1167,22 @@ void parseArg(int argc, char *argv[], Params &params) {
 			}
             if (strcmp(argv[cnt], "--tree-qmc") == 0) {
                 params.tree_qmc = true;
-                if (cnt + 1 < argc && argv[cnt + 1][0] != '-')
-                    params.tree_qmc_file = argv[++cnt];
                 continue;
             }
             if (strcmp(argv[cnt], "--tree-qmc-weighting") == 0) {
                 if (++cnt >= argc)
-                    throw "Use --tree-qmc-weighting none|support|length|hybrid";
+                    throw "Use --tree-qmc-weighting none|length|support|hybrid";
                 params.tree_qmc_weighting = argv[cnt];
-                if (params.tree_qmc_weighting != "none" && params.tree_qmc_weighting != "support" &&
-                    params.tree_qmc_weighting != "length" && params.tree_qmc_weighting != "hybrid")
-                    throw "Use --tree-qmc-weighting none|support|length|hybrid";
+                if (params.tree_qmc_weighting != "none" && params.tree_qmc_weighting != "length" &&
+                    params.tree_qmc_weighting != "support" && params.tree_qmc_weighting != "hybrid")
+                    throw "Use --tree-qmc-weighting none|length|support|hybrid";
                 continue;
             }
             if (strcmp(argv[cnt], "--tree-qmc-support-max") == 0) {
-                if (++cnt >= argc)
-                    throw "Use --tree-qmc-support-max NUM";
-                params.tree_qmc_support_max = convert_double(argv[cnt]);
-                if (!std::isfinite(params.tree_qmc_support_max) || params.tree_qmc_support_max <= 0)
-                    throw "--tree-qmc-support-max must be a positive, finite number";
+                throw "TREE-QMC automatically uses the 0 to 100 scale for ultrafast bootstrap supports.";
+            }
+            if (strcmp(argv[cnt], "--tree-qmc-write-gene-trees") == 0) {
+                params.tree_qmc_write_gene_trees = true;
                 continue;
             }
 			if (strcmp(argv[cnt], "-pp") == 0) {
@@ -5557,18 +5554,52 @@ void parseArg(int argc, char *argv[], Params &params) {
         }
 
     } // for
+    if (params.tree_qmc_write_gene_trees && !params.tree_qmc)
+        outError("--tree-qmc-write-gene-trees requires --tree-qmc");
     if (params.tree_qmc) {
-        if (!params.tree_qmc_file && !params.aln_file && MPIHelper::getInstance().isMaster())
-            usage_tree_qmc();
-        if (static_cast<bool>(params.tree_qmc_file) == static_cast<bool>(params.aln_file))
-            outError("Use either --tree-qmc FILE for Newick gene trees or --tree-qmc -s ALIGNMENT");
-        if (params.user_file || params.partition_file || params.ngs_file ||
+        if (!params.aln_file) {
+            if (MPIHelper::getInstance().isMaster())
+                usage_tree_qmc();
+            outError("TREE-QMC requires -s ALIGNMENT. Add -p PARTITIONS to infer and summarize gene trees.");
+        }
+        if (params.user_file || params.ngs_file ||
             params.ngs_mapped_reads || params.alisim_active || !params.treeset_file.empty())
-            outError("TREE-QMC accepts only one gene tree file or one alignment");
-        if (params.aln_file && (params.tree_weight_file || params.tree_qmc_weighting != "none" ||
-                                params.tree_qmc_support_max != 1.0))
-            outError("TREE-QMC weighting options apply only to Newick gene tree input");
-        return;
+            outError("TREE-QMC takes an alignment and an optional partition file");
+        if (!params.partition_file) {
+            if (params.tree_qmc_write_gene_trees)
+                outError("--tree-qmc-write-gene-trees requires a partition file");
+            if (params.tree_weight_file ||
+                (!params.tree_qmc_weighting.empty() && params.tree_qmc_weighting != "none"))
+                outError("TREE-QMC gene tree weighting requires a partition file");
+            return;
+        }
+        if (params.inference_alg != ALG_IQ_TREE || params.compute_SPRTA ||
+            params.aln_output || params.symtest_only || params.memCheck ||
+            params.fixed_branch_length != BRLEN_OPTIMIZE || params.min_iterations == 0 ||
+            params.model_name.find("ONLY") != string::npos ||
+            (params.model_name.substr(0, 2) == "MF" && params.model_name.substr(0, 3) != "MFP"))
+            outError("Partitioned TREE-QMC requires IQ-TREE ML searches with branch length optimization");
+        if (params.model_name.find("MERGE") != string::npos)
+            outError("Partitioned TREE-QMC estimates one tree per partition and cannot merge partitions");
+        if (params.num_runs != 1)
+            outError("Partitioned TREE-QMC requires a single independent run");
+        if (params.tree_qmc_weighting == "support" || params.tree_qmc_weighting == "hybrid") {
+            if (!params.online_bootstrap || params.jackknife_prop != 0.0 ||
+                params.stop_condition == SC_FIXED_ITERATION)
+                outError("TREE-QMC support and hybrid weighting require ultrafast bootstrap. "
+                         "Remove jackknife, offline bootstrap, or fixed iteration options.");
+            if (params.gbo_replicates == 0)
+                params.gbo_replicates = 1000;
+            params.consensus_type = CT_CONSENSUS_TREE;
+            params.stop_condition = SC_BOOTSTRAP_CORRELATION;
+        }
+        // Use the same independent searches as -S, even when the user supplies -p.
+        if (params.partition_type == BRLEN_SCALE)
+            params.opt_gammai = true;
+        params.partition_type = TOPO_UNLINKED;
+        params.ignore_identical_seqs = false;
+        params.buffer_mem_save = true;
+        params.print_splits_nex_file = false;
     }
     if (!params.user_file && !params.aln_file && !params.ngs_file && !params.ngs_mapped_reads && !params.partition_file && !params.alisim_active) {
 #ifdef IQ_TREE
@@ -5648,7 +5679,7 @@ void parseArg(int argc, char *argv[], Params &params) {
 		params.print_ufboot_trees = 2; // 2017-09-25: fix bug regarding the order of -bb 1000 -bnni -wbt
 	}
 
-    if (!params.out_prefix) {
+    if (!params.out_prefix && !params.tree_qmc) {
     	if (params.eco_dag_file)
     		params.out_prefix = params.eco_dag_file;
         else if (params.user_file && params.consensus_type == CT_ASSIGN_SUPPORT_EXTENDED)
@@ -5875,14 +5906,13 @@ void usage_alisim(){
 
 static void usage_tree_qmc() {
     cout << endl << "SPECIES TREE INFERENCE WITH TREE-QMC:" << endl
-         << endl << "Usage: iqtree3 --tree-qmc GENE_TREES [--prefix STRING]" << endl
-         << "       iqtree3 --tree-qmc -s ALIGNMENT [--prefix STRING]" << endl << endl
-         << "  --tree-qmc FILE      Infer a species tree from Newick gene trees" << endl
+         << endl << "Usage: iqtree3 --tree-qmc -s ALIGNMENT [-p PARTITIONS] [--prefix STRING]" << endl << endl
          << "  --tree-qmc -s FILE   Infer a species tree from an alignment (TREE-QMC --chars)" << endl
-         << "  --tree-qmc-weighting none|support|length|hybrid" << endl
-         << "                       Gene tree branch weighting (default: none)" << endl
-         << "  --tree-qmc-support-max NUM  Maximum input branch support (default: 1)" << endl
+         << "  -p FILE              Infer a separate ML gene tree per partition, then summarize the trees" << endl
+         << "  --tree-qmc-weighting none|length|support|hybrid" << endl
+         << "                       Default: length. Support and hybrid enable UFBoot (default: 1000 replicates)" << endl
          << "  -treew FILE          One numeric weight per gene tree in input order" << endl
+         << "  --tree-qmc-write-gene-trees  Write all fitted gene trees to PREFIX.loci.treefile" << endl
          << "  --prefix STRING      Output prefix (default: input basename in the working directory)" << endl;
 }
 
@@ -7149,9 +7179,9 @@ void Params::setDefault() {
     out_prefix = nullptr;
     out_file = nullptr;
     tree_qmc = false;
-    tree_qmc_file = nullptr;
-    tree_qmc_weighting = "none";
-    tree_qmc_support_max = 1.0;
+    tree_qmc_write_gene_trees = false;
+    tree_qmc_output.clear();
+    tree_qmc_weighting.clear();
     sub_size = 4;
     pd_proportion = 0.0;
     min_proportion = 0.0;

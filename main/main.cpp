@@ -2194,39 +2194,8 @@ int main(){
 */
 
 #ifndef BUILD_LIB
-static string inferTreeQmcFromGeneTreeFile(const Params &params) {
-    TreeQmcOptions options;
-    options.supportMax = params.tree_qmc_support_max;
-    if (params.tree_qmc_weighting == "support")
-        options.weighting = TreeQmcWeighting::Support;
-    else if (params.tree_qmc_weighting == "length")
-        options.weighting = TreeQmcWeighting::Length;
-    else if (params.tree_qmc_weighting == "hybrid")
-        options.weighting = TreeQmcWeighting::Hybrid;
-
-    if (params.tree_weight_file) {
-        ifstream weights(params.tree_weight_file);
-        string token;
-        while (weights >> token)
-            options.geneTreeWeights.push_back(convert_double(token.c_str()));
-        if (weights.bad() || !weights.eof() || options.geneTreeWeights.empty())
-            outError("Cannot read TREE-QMC weights from " + string(params.tree_weight_file));
-    }
-
-    ifstream input(params.tree_qmc_file);
-    if (!input)
-        outError(ERR_READ_INPUT, params.tree_qmc_file);
-    return inferTreeQmc(input, options);
-}
-
-static int runTreeQmc(const Params &params) {
-    if (MPIHelper::getInstance().getNumProcesses() > 1) {
-        if (MPIHelper::getInstance().isMaster())
-            outError("Please use one MPI process for TREE-QMC.");
-        return EXIT_FAILURE;
-    }
-
-    const string input_path = params.aln_file ? params.aln_file : params.tree_qmc_file;
+static string treeQmcPrefix(const Params &params) {
+    const string input_path = params.aln_file;
     size_t basename_start = input_path.find_last_of("/\\") + 1;
 #ifdef _WIN32
     if (basename_start == 0 && input_path.size() >= 2 && input_path[1] == ':')
@@ -2235,32 +2204,14 @@ static int runTreeQmc(const Params &params) {
     const string basename = input_path.substr(basename_start);
     if (basename.empty())
         outError("TREE-QMC requires an input filename");
+    return params.out_prefix ? string(params.out_prefix) : basename;
+}
 
-    const string output_path = (params.out_prefix ? string(params.out_prefix) : basename) + ".treefile";
-    if (output_path == input_path)
-        outError("TREE-QMC output would overwrite the input file. Choose a different --prefix.");
-    if (params.tree_weight_file && output_path == params.tree_weight_file)
-        outError("TREE-QMC output would overwrite the input weights file. Choose a different --prefix.");
-    if (fileExists(output_path) && !params.ignore_checkpoint)
-        outError("Output already exists: " + output_path + ". Use --redo or choose a different --prefix.");
-
+static int runTreeQmcChars(const Params &params) {
     try {
-        string species_tree;
-        if (params.aln_file) {
-            InputType input_type = IN_OTHER;
-            Alignment alignment(params.aln_file, params.sequence_type, input_type, "");
-            species_tree = inferTreeQmcFromAlignment(alignment);
-        } else {
-            species_tree = inferTreeQmcFromGeneTreeFile(params);
-        }
-
-        ofstream output(output_path);
-        output << species_tree << '\n';
-        output.close();
-        if (!output)
-            outError(ERR_WRITE_OUTPUT, output_path);
-        if (verbose_mode != VB_QUIET)
-            cout << "TREE-QMC species tree written to " << output_path << endl;
+        InputType input_type = IN_OTHER;
+        Alignment alignment(params.aln_file, params.sequence_type, input_type, "");
+        writeTreeQmcSpeciesTree(inferTreeQmcFromAlignment(alignment), params.tree_qmc_output);
     } catch (const std::exception &error) {
         outError(error.what());
     } catch (const string &error) {
@@ -2332,9 +2283,38 @@ int main(int argc, char *argv[]) {
     } /* local scope */
     /*************************/
 
-    parseArg(argc, argv, Params::getInstance());
-    if (Params::getInstance().tree_qmc)
-        return runTreeQmc(Params::getInstance());
+    Params &params = Params::getInstance();
+    parseArg(argc, argv, params);
+    string locus_prefix;
+    if (params.tree_qmc) {
+        if (MPIHelper::getInstance().getNumProcesses() > 1) {
+            if (MPIHelper::getInstance().isMaster())
+                outError("Please use one MPI process for TREE-QMC.");
+            return EXIT_FAILURE;
+        }
+        const string prefix = treeQmcPrefix(params);
+        params.tree_qmc_output = prefix + ".treefile";
+        locus_prefix = prefix + ".loci";
+        const string gene_tree_file = locus_prefix + ".treefile";
+        for (const char *input : {static_cast<const char *>(params.aln_file),
+                                  static_cast<const char *>(params.partition_file),
+                                  static_cast<const char *>(params.tree_weight_file)}) {
+            if (input && (params.tree_qmc_output == input ||
+                          (params.tree_qmc_write_gene_trees && gene_tree_file == input)))
+                outError("TREE-QMC output would overwrite an input file. Choose a different --prefix.");
+        }
+        if (fileExists(params.tree_qmc_output) && !params.ignore_checkpoint)
+            outError("Output already exists: " + params.tree_qmc_output +
+                     ". Use --redo or choose a different --prefix.");
+        if (params.tree_qmc_write_gene_trees && fileExists(gene_tree_file) && !params.ignore_checkpoint)
+            outError("Output already exists: " + gene_tree_file +
+                     ". Use --redo or choose a different --prefix.");
+        if (!params.partition_file)
+            return runTreeQmcChars(params);
+        params.out_prefix = &locus_prefix[0];
+        // Export the final fitted trees only when requested, after supports are assigned.
+        params.suppress_output_flags |= OUT_TREEFILE;
+    }
 
     // 2015-12-05
     Checkpoint *checkpoint = new Checkpoint;
@@ -2608,7 +2588,9 @@ int main(int argc, char *argv[]) {
         }
     } else
     // call the main function
-    if (Params::getInstance().alisim_active) {
+    if (params.tree_qmc) {
+        runPhyloAnalysis(params, checkpoint);
+    } else if (Params::getInstance().alisim_active) {
         runAliSim(Params::getInstance(), checkpoint);
     } else if (Params::getInstance().tree_gen != NONE && Params::getInstance().start_tree!=STT_RANDOM_TREE) {
         generateRandomTree(Params::getInstance());

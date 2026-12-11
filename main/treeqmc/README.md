@@ -1,60 +1,67 @@
 # Species tree inference with TREE-QMC
 
-TREE-QMC infers a species tree from a file of Newick gene trees or an alignment.
-For either input, cite [Han and Molloy, 2023].
+TREE-QMC infers a species tree from an alignment. Supply a partition file to
+infer a gene tree for each partition and summarize the gene trees into a species
+tree. For either workflow, cite [Han and Molloy, 2023].
 
 ## Basic input
 
 ~~~text
-# Infer a species tree from a set of gene trees
-iqtree3 --tree-qmc data/genes.nwk
-
 # Infer a species tree directly from alignment sites
 iqtree3 --tree-qmc -s data/alignment.fasta
+
+# Infer separate ML gene trees, then infer a species tree from their quartets
+iqtree3 --tree-qmc -s data/alignment.fasta -p data/partitions.nex
 ~~~
 
-The gene tree file contains semicolon-terminated Newick trees. Individual
-trees can span multiple lines. Use IQ-TREE's standard `-s` option (also
-`--aln` or `--msa`) for an alignment. TREE-QMC automatically uses its
-`--chars` method for alignment input. Each informative alignment site
-contributes evidence, so repeated sites count according to their frequency.
+Use IQ-TREE's standard `-s` option (also `--aln` or `--msa`) for an alignment.
+With `-s` alone, TREE-QMC uses its `--chars` method. Each informative alignment
+site contributes evidence according to its frequency.
+
+With `-p`, provide an IQ-TREE partition file in NEXUS or RAxML format. IQ-TREE
+estimates a separate maximum likelihood topology and its branch lengths for
+each partition using the same tree search as `-S`. TREE-QMC constructs the
+quartet graph from those gene trees. Gene trees with fewer than four represented
+taxa supply no quartet evidence.
 
 ## Gene tree weights
 
-The gene tree example above uses unweighted TREE-QMC. Branch weighting is off
-by default, which is equivalent to `--tree-qmc-weighting none`. Alignment
-input always uses the unweighted `--chars` method.
-
-The `support`, `length`, and `hybrid` settings for `--tree-qmc-weighting`
-enable weighted TREE-QMC. If you select any of these settings, also cite
-[Han and Molloy, 2025]. The `-treew FILE` option sets each gene tree's overall
-contribution independently of branch weighting.
+Partitioned TREE-QMC uses the inferred gene tree branch lengths by default.
+Also cite [Han and Molloy, 2025] when using `length`, `support`, or `hybrid`.
+Use `--tree-qmc-weighting none` for unweighted quartets. The `-treew FILE`
+option sets each partition's overall contribution independently of branch
+weighting.
 
 | Option | Effect |
 | --- | --- |
-| `--tree-qmc-weighting none` | Ignore branch supports and lengths. This is the default. |
-| `--tree-qmc-weighting support` | Weight quartets using numeric support labels on internal branches. |
-| `--tree-qmc-weighting length` | Weight quartets using branch lengths. |
-| `--tree-qmc-weighting hybrid` | Use both branch supports and lengths. |
-| `--tree-qmc-support-max NUM` | Set the upper end of the support scale. The default is `1`. Use `100` for percentage supports. Missing support takes the maximum. |
-| `-treew FILE` | Provide one finite, nonnegative numeric weight per input gene tree, in input order. Separate the weights with whitespace. A zero weight contributes no quartet evidence. |
+| `--tree-qmc-weighting none` | Give each resolved quartet unit weight before applying any per-tree weight. |
+| `--tree-qmc-weighting length` | Weight quartets using branch lengths. This is the default for partitioned input. |
+| `--tree-qmc-weighting support` | Weight quartets using ultrafast bootstrap support on the inferred gene trees. |
+| `--tree-qmc-weighting hybrid` | Weight quartets using both branch lengths and ultrafast bootstrap support. |
+| `-treew FILE` | Provide one finite, nonnegative numeric weight per gene tree, in partition order. Separate the weights with whitespace. A zero weight contributes no quartet evidence. |
 
-Branch lengths are optional. Missing or negative lengths are treated as zero.
+The `support` and `hybrid` modes automatically run 1,000 ultrafast bootstrap
+replicates per locus by default. Use IQ-TREE's standard `-B NUM` option to
+request a different number of replicates (at least 1,000). TREE-QMC converts
+bootstrap support percentages to weights on the 0 to 1 scale.
 
 ~~~text
-iqtree3 --tree-qmc data/genes.nwk --tree-qmc-weighting hybrid --tree-qmc-support-max 100
+iqtree3 --tree-qmc -s data/alignment.fasta -p data/partitions.nex --tree-qmc-weighting hybrid
 ~~~
 
 ## Output
 
-The inferred species topology is written as a Newick `.treefile`. By default,
-`data/genes.nwk` produces `genes.nwk.treefile` and `data/alignment.fasta`
-produces `alignment.fasta.treefile`, both in the working directory. Use IQ-TREE's
-`--prefix` option (or `-pre`) to choose a different path. The following command
-writes `results/species.treefile` to an existing `results` directory.
+Both workflows write the species topology as a Newick `.treefile`.
+With `data/alignment.fasta`, the default is `alignment.fasta.treefile` in the
+working directory. In the partitioned workflow, add
+`--tree-qmc-write-gene-trees` to also write `alignment.fasta.loci.treefile`.
+It contains one ML gene tree per line in partition order, with branch lengths
+and any support values computed during the ML search. Use `--prefix` (or
+`-pre`) to set the location and prefix for both files. The following command
+writes `results/species.treefile` and `results/species.loci.treefile`.
 
 ~~~text
-iqtree3 --tree-qmc -s data/alignment.fasta --prefix results/species
+iqtree3 --tree-qmc -s data/alignment.fasta -p data/partitions.nex --prefix results/species --tree-qmc-write-gene-trees
 ~~~
 
 Use `--redo` to replace an existing output file.

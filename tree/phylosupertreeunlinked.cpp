@@ -254,8 +254,11 @@ double PhyloSuperTreeUnlinked::doTreeSearch() {
 }
 
 void PhyloSuperTreeUnlinked::summarizeBootstrap(Params &params) {
-    for (auto tree = begin(); tree != end(); tree++)
+    for (auto tree = begin(); tree != end(); tree++) {
+        if (params.tree_qmc && (*tree)->leafNum - (*tree)->rooted < 4)
+            continue;
         ((IQTree*)*tree)->summarizeBootstrap(params);
+    }
 }
 
 void PhyloSuperTreeUnlinked::writeUFBootTrees(Params &params) {

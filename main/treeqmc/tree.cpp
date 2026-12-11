@@ -135,8 +135,8 @@ std::unique_ptr<Node> Tree::read_node(std::istream &input, Dict &dict, weight_t 
 
         const std::string label = read_label(input);
         weight_t support;
-        // IQ-TREE can write several support values as a slash-separated label.
-        if (read_number(label.substr(0, label.find('/')), support)) {
+        // IQ-TREE appends UFBoot after any single-branch test values.
+        if (read_number(label.substr(label.find_last_of('/') + 1), support)) {
             if (!std::isfinite(support))
                 throw std::invalid_argument("branch support must be finite");
             node->support = support;
