@@ -51,17 +51,18 @@ iqtree3 --tree-qmc -s data/alignment.fasta -p data/partitions.nex --tree-qmc-wei
 
 ## Output
 
-Both workflows write the species topology as a Newick `.treefile`.
-With `data/alignment.fasta`, the default is `alignment.fasta.treefile` in the
-working directory. In the partitioned workflow, add
-`--tree-qmc-write-gene-trees` to also write `alignment.fasta.loci.treefile`.
+Both workflows write the species topology to `PREFIX.speciestree.treefile`
+in Newick format. With `data/alignment.fasta`, the default filename is
+`alignment.fasta.speciestree.treefile` in the working directory. In the
+partitioned workflow, add `--tree-qmc-write-gene-trees` to also write
+`PREFIX.genetrees.treefile`.
 It contains one ML gene tree per line in partition order, with branch lengths
 and any support values computed during the ML search. Use `--prefix` (or
 `-pre`) to set the location and prefix for both files. The following command
-writes `results/species.treefile` and `results/species.loci.treefile`.
+writes `results/run1.speciestree.treefile` and `results/run1.genetrees.treefile`.
 
 ~~~text
-iqtree3 --tree-qmc -s data/alignment.fasta -p data/partitions.nex --prefix results/species --tree-qmc-write-gene-trees
+iqtree3 --tree-qmc -s data/alignment.fasta -p data/partitions.nex --prefix results/run1 --tree-qmc-write-gene-trees
 ~~~
 
 Use `--redo` to replace an existing output file.

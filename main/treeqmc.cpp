@@ -161,8 +161,8 @@ void summarizeTreeQmcPartitionTrees(PhyloSuperTreeUnlinked &trees, const Params 
         trees.printTree(geneTrees, WT_BR_LEN | WT_SORT_TAXA | WT_NEWLINE);
         geneTrees.seekg(0);
         const std::string speciesTree = inferFromGeneTrees(geneTrees, weighting, geneTreeWeights);
-        if (params.tree_qmc_write_gene_trees) {
-            const std::string path = std::string(params.out_prefix) + ".treefile";
+        if (!params.tree_qmc_gene_trees_output.empty()) {
+            const std::string &path = params.tree_qmc_gene_trees_output;
             std::ofstream output(path);
             geneTrees.clear();
             geneTrees.seekg(0);

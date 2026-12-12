@@ -5912,8 +5912,9 @@ static void usage_tree_qmc() {
          << "  --tree-qmc-weighting none|length|support|hybrid" << endl
          << "                       Default: length. Support and hybrid enable UFBoot (default: 1000 replicates)" << endl
          << "  -treew FILE          One numeric weight per gene tree in input order" << endl
-         << "  --tree-qmc-write-gene-trees  Write all fitted gene trees to PREFIX.loci.treefile" << endl
-         << "  --prefix STRING      Output prefix (default: input basename in the working directory)" << endl;
+         << "  --tree-qmc-write-gene-trees  Write all fitted gene trees to PREFIX.genetrees.treefile" << endl
+         << "  --prefix STRING      Set the prefix for PREFIX.speciestree.treefile and gene tree output" << endl
+         << "                       Default: input basename in the working directory" << endl;
 }
 
 // TODO TD: add description for option use-nn-model
@@ -7181,6 +7182,7 @@ void Params::setDefault() {
     tree_qmc = false;
     tree_qmc_write_gene_trees = false;
     tree_qmc_output.clear();
+    tree_qmc_gene_trees_output.clear();
     tree_qmc_weighting.clear();
     sub_size = 4;
     pd_proportion = 0.0;

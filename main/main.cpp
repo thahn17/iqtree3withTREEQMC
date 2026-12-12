@@ -2293,20 +2293,22 @@ int main(int argc, char *argv[]) {
             return EXIT_FAILURE;
         }
         const string prefix = treeQmcPrefix(params);
-        params.tree_qmc_output = prefix + ".treefile";
+        params.tree_qmc_output = prefix + ".speciestree.treefile";
+        if (params.tree_qmc_write_gene_trees)
+            params.tree_qmc_gene_trees_output = prefix + ".genetrees.treefile";
         locus_prefix = prefix + ".loci";
-        const string gene_tree_file = locus_prefix + ".treefile";
+        const string &gene_tree_file = params.tree_qmc_gene_trees_output;
         for (const char *input : {static_cast<const char *>(params.aln_file),
                                   static_cast<const char *>(params.partition_file),
                                   static_cast<const char *>(params.tree_weight_file)}) {
             if (input && (params.tree_qmc_output == input ||
-                          (params.tree_qmc_write_gene_trees && gene_tree_file == input)))
+                          (!gene_tree_file.empty() && gene_tree_file == input)))
                 outError("TREE-QMC output would overwrite an input file. Choose a different --prefix.");
         }
         if (fileExists(params.tree_qmc_output) && !params.ignore_checkpoint)
             outError("Output already exists: " + params.tree_qmc_output +
                      ". Use --redo or choose a different --prefix.");
-        if (params.tree_qmc_write_gene_trees && fileExists(gene_tree_file) && !params.ignore_checkpoint)
+        if (!gene_tree_file.empty() && fileExists(gene_tree_file) && !params.ignore_checkpoint)
             outError("Output already exists: " + gene_tree_file +
                      ". Use --redo or choose a different --prefix.");
         if (!params.partition_file)
