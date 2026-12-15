@@ -1169,6 +1169,10 @@ void parseArg(int argc, char *argv[], Params &params) {
                 params.tree_qmc = true;
                 continue;
             }
+            if (strcmp(argv[cnt], "--tree-qmc-chars") == 0) {
+                params.tree_qmc_chars = true;
+                continue;
+            }
             if (strcmp(argv[cnt], "--tree-qmc-weighting") == 0) {
                 if (++cnt >= argc)
                     throw "Use --tree-qmc-weighting none|length|support|hybrid";
@@ -5556,6 +5560,8 @@ void parseArg(int argc, char *argv[], Params &params) {
     } // for
     if (params.tree_qmc_write_gene_trees && !params.tree_qmc)
         outError("--tree-qmc-write-gene-trees requires --tree-qmc");
+    if (params.tree_qmc_chars && (!params.tree_qmc || params.partition_file))
+        outError("--tree-qmc-chars requires --tree-qmc with an alignment and no partitions");
     if (params.tree_qmc) {
         if (!params.aln_file) {
             if (MPIHelper::getInstance().isMaster())
@@ -5569,37 +5575,45 @@ void parseArg(int argc, char *argv[], Params &params) {
             if (params.tree_qmc_write_gene_trees)
                 outError("--tree-qmc-write-gene-trees requires a partition file");
             if (params.tree_weight_file ||
-                (!params.tree_qmc_weighting.empty() && params.tree_qmc_weighting != "none"))
+                (!params.tree_qmc_weighting.empty() &&
+                 (!params.tree_qmc_chars || params.tree_qmc_weighting != "none")))
                 outError("TREE-QMC gene tree weighting requires a partition file");
-            return;
+            if (params.tree_qmc_chars)
+                return;
+            if (params.pll)
+                outError("TREE-QMC quartet scoring requires IQ-TREE's native likelihood kernel");
         }
         if (params.inference_alg != ALG_IQ_TREE || params.compute_SPRTA ||
             params.aln_output || params.symtest_only || params.memCheck ||
-            params.fixed_branch_length != BRLEN_OPTIMIZE || params.min_iterations == 0 ||
+            params.fixed_branch_length != BRLEN_OPTIMIZE || (params.partition_file && params.min_iterations == 0) ||
             params.model_name.find("ONLY") != string::npos ||
             (params.model_name.substr(0, 2) == "MF" && params.model_name.substr(0, 3) != "MFP"))
-            outError("Partitioned TREE-QMC requires IQ-TREE ML searches with branch length optimization");
-        if (params.model_name.find("MERGE") != string::npos)
-            outError("Partitioned TREE-QMC estimates one tree per partition and cannot merge partitions");
+            outError("Likelihood-based TREE-QMC requires IQ-TREE ML model fitting with branch length optimization");
         if (params.num_runs != 1)
-            outError("Partitioned TREE-QMC requires a single independent run");
-        if (params.tree_qmc_weighting == "support" || params.tree_qmc_weighting == "hybrid") {
-            if (!params.online_bootstrap || params.jackknife_prop != 0.0 ||
-                params.stop_condition == SC_FIXED_ITERATION)
-                outError("TREE-QMC support and hybrid weighting require ultrafast bootstrap. "
-                         "Remove jackknife, offline bootstrap, or fixed iteration options.");
-            if (params.gbo_replicates == 0)
-                params.gbo_replicates = 1000;
-            params.consensus_type = CT_CONSENSUS_TREE;
-            params.stop_condition = SC_BOOTSTRAP_CORRELATION;
-        }
-        // Use the same independent searches as -S, even when the user supplies -p.
-        if (params.partition_type == BRLEN_SCALE)
-            params.opt_gammai = true;
-        params.partition_type = TOPO_UNLINKED;
+            outError("TREE-QMC requires a single independent ML run");
         params.ignore_identical_seqs = false;
-        params.buffer_mem_save = true;
-        params.print_splits_nex_file = false;
+        if (!params.partition_file && params.num_bootstrap_samples)
+            outError("Standard bootstrap is unavailable for direct TREE-QMC quartet sampling");
+        if (params.partition_file) {
+            if (params.model_name.find("MERGE") != string::npos)
+                outError("Partitioned TREE-QMC estimates one tree per partition and cannot merge partitions");
+            if (params.tree_qmc_weighting == "support" || params.tree_qmc_weighting == "hybrid") {
+                if (!params.online_bootstrap || params.jackknife_prop != 0.0 ||
+                    params.stop_condition == SC_FIXED_ITERATION)
+                    outError("TREE-QMC support and hybrid weighting require ultrafast bootstrap. "
+                             "Remove jackknife, offline bootstrap, or fixed iteration options.");
+                if (params.gbo_replicates == 0)
+                    params.gbo_replicates = 1000;
+                params.consensus_type = CT_CONSENSUS_TREE;
+                params.stop_condition = SC_BOOTSTRAP_CORRELATION;
+            }
+            // Use the same independent searches as -S, even when the user supplies -p.
+            if (params.partition_type == BRLEN_SCALE)
+                params.opt_gammai = true;
+            params.partition_type = TOPO_UNLINKED;
+            params.buffer_mem_save = true;
+            params.print_splits_nex_file = false;
+        }
     }
     if (!params.user_file && !params.aln_file && !params.ngs_file && !params.ngs_mapped_reads && !params.partition_file && !params.alisim_active) {
 #ifdef IQ_TREE
@@ -5907,10 +5921,15 @@ void usage_alisim(){
 static void usage_tree_qmc() {
     cout << endl << "SPECIES TREE INFERENCE WITH TREE-QMC:" << endl
          << endl << "Usage: iqtree3 --tree-qmc -s ALIGNMENT [-p PARTITIONS] [--prefix STRING]" << endl << endl
-         << "  --tree-qmc -s FILE   Infer a species tree from an alignment (TREE-QMC --chars)" << endl
+         << "  --tree-qmc -s FILE   Sample floor(n^3 / 10) quartets with replacement from n alignment taxa" << endl
+         << "                       Minimum 12,500 draws, capped at n choose 4" << endl
+         << "  --tree-qmc-chars     Infer directly from informative alignment sites" << endl
          << "  -p FILE              Infer a separate ML gene tree per partition, then summarize the trees" << endl
+         << "  -m MODEL             Use this model for quartet scoring or all partition ML trees" << endl
+         << "                       Direct quartet scoring uses ModelFinder by default" << endl
          << "  --tree-qmc-weighting none|length|support|hybrid" << endl
-         << "                       Default: length. Support and hybrid enable UFBoot (default: 1000 replicates)" << endl
+         << "                       Partitioned input only. Default: length. Support and hybrid enable UFBoot." << endl
+         << "                       Default UFBoot replicates: 1000" << endl
          << "  -treew FILE          One numeric weight per gene tree in input order" << endl
          << "  --tree-qmc-write-gene-trees  Write all fitted gene trees to PREFIX.genetrees.treefile" << endl
          << "  --prefix STRING      Set the prefix for PREFIX.speciestree.treefile and gene tree output" << endl
@@ -7180,6 +7199,7 @@ void Params::setDefault() {
     out_prefix = nullptr;
     out_file = nullptr;
     tree_qmc = false;
+    tree_qmc_chars = false;
     tree_qmc_write_gene_trees = false;
     tree_qmc_output.clear();
     tree_qmc_gene_trees_output.clear();

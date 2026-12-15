@@ -108,6 +108,13 @@ void SuperAlignment::readFromParams(Params &params) {
     if (partitions.empty()) {
         outError("No partitions found");
     }
+
+    // TREE-QMC applies an explicit -m model to every locus. Keep the data
+    // types and site ranges loaded from the partition file.
+    if (params.tree_qmc && !params.model_name.empty()) {
+        for (Alignment *partition : partitions)
+            partition->model_name = params.model_name;
+    }
     
     // check for duplicated partition names
     unordered_set<string> part_names;

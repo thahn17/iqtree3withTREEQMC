@@ -3,6 +3,7 @@
 
 #include "taxa.hpp"
 
+#include <array>
 #include <istream>
 #include <memory>
 #include <random>
@@ -64,13 +65,20 @@ private:
     weight_t squartet(Function1 f1, Function2 f2, index_t size, index_t x, index_t y);
 };
 
+struct SampledQuartet {
+    std::array<index_t, 4> taxa; // first pair | second pair
+    weight_t weight;
+};
+
 class SpeciesTree {
 public:
     SpeciesTree(const std::vector<Tree *> &input, Dict &dict);
+    SpeciesTree(const std::vector<SampledQuartet> &input, Dict &dict);
     std::string to_string() const;
 
 private:
-    std::unique_ptr<Node> construct_stree(const std::vector<Tree *> &input, Taxa &subset);
+    template <class Input>
+    std::unique_ptr<Node> construct_stree(const Input &input, Taxa &subset);
     std::unique_ptr<Node> reroot(const Node *node, const Node *previous);
     std::unique_ptr<Node> reroot_stree(const Node *node, index_t artificial);
     const Node *artificial2node(const Node *node, index_t artificial) const;

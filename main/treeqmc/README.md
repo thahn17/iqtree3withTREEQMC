@@ -2,12 +2,12 @@
 
 TREE-QMC infers a species tree from an alignment. Supply a partition file to
 infer a gene tree for each partition and summarize the gene trees into a species
-tree. For either workflow, cite [Han and Molloy, 2023].
+tree. For all TREE-QMC analyses, cite [Han and Molloy, 2023].
 
 ## Basic input
 
 ~~~text
-# Infer a species tree directly from alignment sites
+# Infer a species tree from sampled quartets of an alignment
 iqtree3 --tree-qmc -s data/alignment.fasta
 
 # Infer separate ML gene trees, then infer a species tree from their quartets
@@ -15,8 +15,21 @@ iqtree3 --tree-qmc -s data/alignment.fasta -p data/partitions.nex
 ~~~
 
 Use IQ-TREE's standard `-s` option (also `--aln` or `--msa`) for an alignment.
-With `-s` alone, TREE-QMC uses its `--chars` method. Each informative alignment
-site contributes evidence according to its frequency.
+With no partitions, TREE-QMC draws `floor(n^3 / 10)` quartets, with a minimum
+of 12,500 draws and a cap of `n choose 4`, where `n` is the number of alignment
+taxa. Each draw selects four distinct taxa uniformly. The draws are made
+with replacement, so a set can contribute multiple times. Use `--seed NUM`
+to set the random seed.
+
+For each draw, IQ-TREE optimizes the branch lengths of all three resolved
+quartet topologies using the alignment sites for those four taxa. It uses
+the model parameters fitted to the full alignment. The highest likelihood
+topology contributes its likelihood divided by the sum of the three
+likelihoods. TREE-QMC skips exact ties for the highest likelihood.
+Also cite [Han and Molloy, 2025] when using these likelihood-weighted quartets.
+
+Use `--tree-qmc-chars` with an alignment alone to use the character method.
+Each informative site then contributes evidence according to its frequency.
 
 With `-p`, provide an IQ-TREE partition file in NEXUS or RAxML format. IQ-TREE
 estimates a separate maximum likelihood topology and its branch lengths for
@@ -24,13 +37,28 @@ each partition using the same tree search as `-S`. TREE-QMC constructs the
 quartet graph from those gene trees. Gene trees with fewer than four represented
 taxa supply no quartet evidence.
 
+## Substitution model
+
+Use IQ-TREE's standard `-m MODEL` (also `--model`) to select the substitution
+model. When scoring sampled quartets, IQ-TREE fits the model on the full
+alignment and uses ModelFinder to select a model if `-m` is omitted.
+Quartet scoring requires a reversible model with one branch length per edge.
+
+For partitioned input, an explicit model overrides model names in the
+partition file. IQ-TREE fits the parameters and branch lengths for each locus
+separately. With no `-m` option, IQ-TREE uses its usual partition model settings.
+
+~~~text
+iqtree3 --tree-qmc -s data/alignment.fasta -p data/partitions.nex -m GTR+G
+~~~
+
 ## Gene tree weights
 
 Partitioned TREE-QMC uses the inferred gene tree branch lengths by default.
 Also cite [Han and Molloy, 2025] when using `length`, `support`, or `hybrid`.
-Use `--tree-qmc-weighting none` for unweighted quartets. The `-treew FILE`
-option sets each partition's overall contribution independently of branch
-weighting.
+Use `--tree-qmc-weighting none` to give each resolved quartet unit weight
+within a gene tree. The `-treew FILE` option scales each partition's overall
+contribution independently of branch weighting.
 
 | Option | Effect |
 | --- | --- |
@@ -53,7 +81,8 @@ iqtree3 --tree-qmc -s data/alignment.fasta -p data/partitions.nex --tree-qmc-wei
 
 Both workflows write the species topology to `PREFIX.speciestree.treefile`
 in Newick format. With `data/alignment.fasta`, the default filename is
-`alignment.fasta.speciestree.treefile` in the working directory. In the
+`alignment.fasta.speciestree.treefile` in the working directory. IQ-TREE writes
+the direct workflow's model-fitting files with the prefix `PREFIX.quartets`. In the
 partitioned workflow, add `--tree-qmc-write-gene-trees` to also write
 `PREFIX.genetrees.treefile`.
 It contains one ML gene tree per line in partition order, with branch lengths

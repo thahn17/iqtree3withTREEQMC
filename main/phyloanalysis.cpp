@@ -154,6 +154,25 @@ void reportReferences(Params &params, ofstream &out) {
             << "https://doi.org/10.1093/bioinformatics/btac741" << endl << endl;
     }
 
+    if (params.tree_qmc) {
+        out << "Since you used TREE-QMC please also cite:" << endl << endl
+            << "Yunheng Han, Erin K. Molloy (2023)" << endl
+            << "Improving quartet graph construction for scalable and accurate species tree estimation from gene trees." << endl
+            << "Genome Research, 33:1042-1052." << endl
+            << "https://doi.org/10.1101/gr.277629.122" << endl << endl;
+
+        const bool uses_weighted_tree_qmc = params.partition_file
+            ? params.tree_qmc_weighting != "none"
+            : !params.tree_qmc_chars;
+        if (uses_weighted_tree_qmc) {
+            out << "Since you used weighted TREE-QMC please also cite:" << endl << endl
+                << "Yunheng Han, Erin K. Molloy (2025)" << endl
+                << "Improved robustness to gene tree incompleteness, estimation errors, and systematic homology errors with weighted TREE-QMC." << endl
+                << "Systematic Biology, 74:758-777." << endl
+                << "https://doi.org/10.1093/sysbio/syaf009" << endl << endl;
+        }
+    }
+
     if (params.alisim_active) {
         out << "Since you used AliSim please also cite: " << endl << endl
             << "Nhan Ly-Trong, Giuseppe MJ Barca, Bui Quang Minh (2023)" << endl
@@ -5386,10 +5405,14 @@ void runPhyloAnalysis(Params &params, Checkpoint *checkpoint, IQTree *&tree, Ali
             tree->printResultTree();
         }
         if (!params.tree_qmc_output.empty()) {
-            auto *gene_trees = dynamic_cast<PhyloSuperTreeUnlinked *>(tree);
-            if (!gene_trees)
-                outError("TREE-QMC requires separate gene trees from the partition searches");
-            summarizeTreeQmcPartitionTrees(*gene_trees, params);
+            if (params.partition_file) {
+                auto *gene_trees = dynamic_cast<PhyloSuperTreeUnlinked *>(tree);
+                if (!gene_trees)
+                    outError("TREE-QMC requires separate gene trees from the partition searches");
+                summarizeTreeQmcPartitionTrees(*gene_trees, params);
+            } else {
+                writeTreeQmcSpeciesTree(inferTreeQmcFromQuartets(*tree), params.tree_qmc_output);
+            }
         }
         if (create_model_info)
             delete model_info;

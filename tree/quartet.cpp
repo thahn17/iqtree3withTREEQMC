@@ -669,7 +669,8 @@ void finisheps(FILE *ofp, vector<SeqQuartetInfo> lmap_seq_quartet_info, int leaf
 //*** end of likelihood mapping stuff (imported from TREE-PUZZLE's lmap.c) (HAS) ***//
 
 
-void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info, QuartetGroups &LMGroups) {
+void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info, QuartetGroups &LMGroups,
+                                          int64_t replacement_samples) {
 
     if (leafNum < 4) 
         outError("Tree must have 4 or more taxa with unique sequences!");
@@ -682,18 +683,19 @@ void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info
     int sizeA, sizeB, sizeC, sizeD, numGroups;
     int size3, size2, size1, size0;
 
-	// LMGroups.numGroups = 0;
-    if(LMGroups.numGroups == 0) { /* no grouping */
-	LMGroups.numGroups = 1;
-	LMGroups.GroupA.resize(leafNum);
-    	for (int s = 0; s<leafNum; s++) LMGroups.GroupA[s] = s;
-	LMGroups.numGrpSeqs[0] = leafNum; /* cluster A */
+    if (LMGroups.numGroups == 0) {
+        const int sample_leaves = replacement_samples > 0 ? static_cast<int>(aln->getNSeq()) : leafNum;
+        LMGroups.numGroups = 1;
+        LMGroups.GroupA.resize(sample_leaves);
+        for (int s = 0; s < sample_leaves; ++s)
+            LMGroups.GroupA[s] = s;
+	LMGroups.numGrpSeqs[0] = sample_leaves; /* cluster A */
 	LMGroups.numGrpSeqs[1] = 0; /* cluster B */
 	LMGroups.numGrpSeqs[2] = 0; /* cluster C */
 	LMGroups.numGrpSeqs[3] = 0; /* cluster D */
 	LMGroups.numGrpSeqs[4] = 0; /* excluded */
-	LMGroups.numQuartSeqs  = leafNum; /* all sequences in analysis */
-	LMGroups.numSeqs       = leafNum; /* all sequences in alignment */
+	LMGroups.numQuartSeqs  = sample_leaves; /* all sequences in analysis */
+	LMGroups.numSeqs       = sample_leaves; /* all sequences in alignment */
 	LMGroups.numGroups = 1;
     }
 
@@ -725,44 +727,64 @@ void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info
 	   break;
     }
     
-    switch(LMGroups.numGroups){
-	case 1: 
-	   size3 = sizeA-4;
-	   size2 = sizeA-3;
-	   size1 = sizeA-2;
-	   size0 = sizeA-1;
-	   LMGroups.uniqueQuarts = (int64_t)1 + size3 +
-	                           (int64_t)size2 * (size2-1) / 2 +
-	                           (int64_t)size1 * (size1-1) * (size1-2) / 6 +
-	                           (int64_t)size0 * (size0-1) * (size0-2) * (size0-3) / 24;
-	   break;
-	case 2: 
-	   LMGroups.uniqueQuarts = ((int64_t)sizeA * (sizeA - 1)) / 2 * (sizeB * (sizeB - 1)) / 2; break;
-	case 3: 
-	   LMGroups.uniqueQuarts = (int64_t)sizeA * sizeB * (sizeC * (sizeC - 1)) / 2; break;
-	case 4: 
-	   LMGroups.uniqueQuarts = (int64_t)sizeA * sizeB * sizeC * sizeD; break;
-	default: 
-	   outError("Unknown Likelihood Mapping mode! PLEASE report this to the developers!"); 
-	   break;
+    if (replacement_samples == 0) {
+        switch (LMGroups.numGroups) {
+        case 1:
+            size3 = sizeA-4;
+            size2 = sizeA-3;
+            size1 = sizeA-2;
+            size0 = sizeA-1;
+            LMGroups.uniqueQuarts = (int64_t)1 + size3 +
+                                    (int64_t)size2 * (size2-1) / 2 +
+                                    (int64_t)size1 * (size1-1) * (size1-2) / 6 +
+                                    (int64_t)size0 * (size0-1) * (size0-2) * (size0-3) / 24;
+            break;
+        case 2:
+            LMGroups.uniqueQuarts = ((int64_t)sizeA * (sizeA - 1)) / 2 * (sizeB * (sizeB - 1)) / 2;
+            break;
+        case 3:
+            LMGroups.uniqueQuarts = (int64_t)sizeA * sizeB * (sizeC * (sizeC - 1)) / 2;
+            break;
+        case 4:
+            LMGroups.uniqueQuarts = (int64_t)sizeA * sizeB * sizeC * sizeD;
+            break;
+        default:
+            outError("Unknown Likelihood Mapping mode! PLEASE report this to the developers!");
+            break;
+        }
+
+        if (params->lmap_num_quartets == 0)
+            params->lmap_num_quartets = LMGroups.uniqueQuarts;
+        if (params->lmap_num_quartets > LMGroups.uniqueQuarts)
+            cout << "INFO: Number of quartets is reduced to all unique quartets " << LMGroups.uniqueQuarts << endl;
     }
 
-    if (params->lmap_num_quartets == 0)
-        params->lmap_num_quartets = LMGroups.uniqueQuarts;
-    if (params->lmap_num_quartets > LMGroups.uniqueQuarts) {
-        cout << "INFO: Number of quartets is reduced to all unique quartets " << LMGroups.uniqueQuarts << endl; 
-    }
-
-    cout << "Computing " << params->lmap_num_quartets << " quartet likelihoods (one dot represents 100 quartets)." << endl;
-    int64_t mem_required = params->lmap_num_quartets * sizeof(QuartetInfo);
+    const int64_t num_quartets = replacement_samples > 0 ? replacement_samples : params->lmap_num_quartets;
+    cout << "Computing " << num_quartets << " quartet likelihoods (one dot represents 100 quartets)." << endl;
+    int64_t mem_required = num_quartets * sizeof(QuartetInfo);
     cout << "NOTE: " << (mem_required / 1048576) << " MB RAM (" << (mem_required / 1073741824) << " GB) is required." << endl;
     cout << endl;
     
-    lmap_quartet_info.resize(params->lmap_num_quartets);
+    lmap_quartet_info.resize(num_quartets);
     
     bool quartets_drawn = false;
     
-    if (params->lmap_num_quartets == LMGroups.uniqueQuarts) {
+    if (replacement_samples > 0) {
+        // Draw before parallel scoring so the random seed fixes the sample across thread schedules.
+        quartets_drawn = true;
+        int *sample_stream;
+        init_random(params->ran_seed, false, &sample_stream);
+        for (QuartetInfo &quartet : lmap_quartet_info) {
+            for (int i = 0; i < 4; ++i) {
+                int *previous_end = quartet.seqID + i;
+                do {
+                    quartet.seqID[i] = LMGroups.GroupA[random_int(sizeA, sample_stream)];
+                } while (std::find(quartet.seqID, previous_end, quartet.seqID[i]) != previous_end);
+            }
+            std::sort(quartet.seqID, quartet.seqID + 4);
+        }
+        finish_random(sample_stream);
+    } else if (num_quartets == LMGroups.uniqueQuarts) {
         // draw all unique quartets now
         quartets_drawn = true;
         int64_t qid = 0;
@@ -840,7 +862,7 @@ void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info
 #ifdef _OPENMP
     #pragma omp for schedule(guided)
 #endif
-    for (int64_t qid = 0; qid < params->lmap_num_quartets; qid++) { /*** draw lmap_num_quartets quartets randomly ***/
+    for (int64_t qid = 0; qid < num_quartets; qid++) {
 	// fprintf(stderr, "%I64d\n", qid); 
 
         // uniformly draw 4 taxa
@@ -891,8 +913,7 @@ void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info
         // obsolete: sort(lmap_quartet_info[qid].seqID, lmap_quartet_info[qid].seqID+4); // why sort them?!? HAS ;^)
 
         // initialize sub-alignment and sub-tree
-        IntVector seq_id;
-        seq_id.insert(seq_id.begin(), lmap_quartet_info[qid].seqID, lmap_quartet_info[qid].seqID+4);
+        IntVector seq_id(lmap_quartet_info[qid].seqID, lmap_quartet_info[qid].seqID + 4);
         IntVector kept_partitions;
         // only keep partitions with at least 3 sequences
         Alignment *quartet_aln = aln->extractSubAlignment(seq_id, 0, 3, &kept_partitions);
@@ -949,8 +970,8 @@ void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info
                 quartet_tree->readTreeStringSeqName(quartet_tree_str);
                 quartet_tree->initializeAllPartialLh();
                 quartet_tree->wrapperFixNegativeBranch(true);
-                // optimize branch lengths with logl_epsilon=0.1 accuracy
-                lmap_quartet_info[qid].logl[k] = quartet_tree->optimizeAllBranches(10, 0.1);
+                const double tolerance = replacement_samples > 0 ? params->loglh_epsilon : 0.1;
+                lmap_quartet_info[qid].logl[k] = quartet_tree->optimizeAllBranches(10, tolerance);
             }
             // reset model & rate so that they are not deleted
             quartet_tree->setModel(nullptr);
@@ -969,6 +990,19 @@ void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info
         }
         
         delete quartet_aln;
+
+        const int64_t count = qid + 1;
+        if (count % 100 == 0) {
+            cout << '.';
+            if (count % 1000 == 0) {
+                cout << ' ';
+                if (count % 5000 == 0)
+                    cout << " : " << count << endl;
+            }
+            cout.flush();
+        }
+        if (replacement_samples > 0)
+            continue;
 
         // determine likelihood order
         int qworder[3]; // local (thread-safe) vector for sorting
@@ -1126,26 +1160,14 @@ void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info
 		lmap_quartet_info[qid].area=6; // LM_REG7 - center 
 	}
 
-	{
-		int64_t count = (qid+1);
-		if ((count % 100) == 0) {
-			cout << '.';
-			if ((count % 1000) == 0) { // separator after 10 dots
-				cout << ' ';
-				if ((count % 5000) == 0) // new-line after 50 dots
-					cout << " : " << count << endl;
-			}
-			cout.flush();
-		}
-	}
     } /*** end draw lmap_num_quartets quartets randomly ***/
 #ifdef _OPENMP
     finish_random(rstream);
     }
 #endif
 
-    if ((params->lmap_num_quartets % 5000) != 0) {
-	cout << ". : " << params->lmap_num_quartets << flush << endl << endl;
+    if ((num_quartets % 5000) != 0) {
+	cout << ". : " << num_quartets << flush << endl << endl;
     } else cout << endl;
 
 

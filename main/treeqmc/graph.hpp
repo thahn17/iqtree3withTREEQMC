@@ -8,6 +8,7 @@ namespace treeqmc {
 class Graph {
 public:
     Graph(const std::vector<Tree *> &trees, Taxa &subset);
+    Graph(const std::vector<SampledQuartet> &quartets, Taxa &subset);
     bool get_cut(std::vector<index_t> &left, std::vector<index_t> &right) const;
 
 private:

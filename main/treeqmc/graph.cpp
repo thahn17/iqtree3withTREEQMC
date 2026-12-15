@@ -52,6 +52,30 @@ Graph::Graph(const std::vector<Tree *> &trees, Taxa &subset)
     }
 }
 
+Graph::Graph(const std::vector<SampledQuartet> &quartets, Taxa &subset)
+    : size(subset.size()), good(static_cast<size_t>(size) * size), bad(good.size()) {
+    std::unordered_map<index_t, index_t> positions;
+    for (index_t i = 0; i < size; ++i) {
+        indices.push_back(subset.root_at(i));
+        positions.emplace(indices.back(), i);
+    }
+
+    const auto addEdge = [this](std::vector<weight_t> &matrix, index_t a, index_t b, weight_t weight) {
+        matrix[static_cast<size_t>(a) * size + b] += weight;
+        matrix[static_cast<size_t>(b) * size + a] += weight;
+    };
+    for (const auto &quartet : quartets) {
+        const index_t a = positions.at(quartet.taxa[0]), b = positions.at(quartet.taxa[1]);
+        const index_t c = positions.at(quartet.taxa[2]), d = positions.at(quartet.taxa[3]);
+        addEdge(bad, a, b, quartet.weight);
+        addEdge(bad, c, d, quartet.weight);
+        addEdge(good, a, c, quartet.weight);
+        addEdge(good, a, d, quartet.weight);
+        addEdge(good, b, c, quartet.weight);
+        addEdge(good, b, d, quartet.weight);
+    }
+}
+
 bool Graph::get_cut(std::vector<index_t> &left, std::vector<index_t> &right) const {
     weight_t lower = 0.0, upper = 6.0;
     while (lower + 0.1 < upper) {

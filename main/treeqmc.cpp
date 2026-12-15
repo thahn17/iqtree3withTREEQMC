@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <random>
@@ -135,6 +136,63 @@ void writeTreeQmcSpeciesTree(const std::string &speciesTree, const std::string &
         outError(ERR_WRITE_OUTPUT, outputPath);
     if (verbose_mode != VB_QUIET)
         std::cout << "TREE-QMC species tree written to " << outputPath << std::endl;
+}
+
+std::string inferTreeQmcFromQuartets(PhyloTree &fittedTree) {
+    if (fittedTree.isSuperTree() || fittedTree.isTreeMix() || fittedTree.isMixlen() ||
+        !fittedTree.getModel() || !fittedTree.getModel()->isReversible())
+        outError("TREE-QMC quartet scoring requires a fitted reversible model with one branch length per edge");
+
+    const size_t n = fittedTree.aln->getNSeq();
+    if (n < 4)
+        outError("TREE-QMC quartet sampling requires at least four taxa");
+    const long double distinctQuartets = static_cast<long double>(n) * (n - 1) * (n - 2) * (n - 3) / 24.0L;
+    const long double cubicCount = static_cast<long double>(n) * n * n / 10.0L;
+    const long double sampleCount = std::min(distinctQuartets, std::max(12500.0L, cubicCount));
+    if (sampleCount >= std::numeric_limits<int64_t>::max() / sizeof(QuartetInfo) ||
+        sampleCount >= std::vector<QuartetInfo>().max_size())
+        outError("Too many TREE-QMC quartet samples to store");
+
+    treeqmc::Dict dict;
+    for (size_t taxon = 0; taxon < n; ++taxon)
+        dict.label2index(fittedTree.aln->getSeqName(taxon));
+    dict.update_singletons();
+
+    std::vector<treeqmc::SampledQuartet> quartets;
+    {
+        QuartetGroups groups{};
+        std::vector<QuartetInfo> samples;
+        fittedTree.computeQuartetLikelihoods(samples, groups, static_cast<int64_t>(sampleCount));
+        quartets.reserve(samples.size());
+        constexpr int splits[3][4] = {{0, 1, 2, 3}, {0, 2, 1, 3}, {0, 3, 1, 2}};
+        for (const auto &sample : samples) {
+            const int best = static_cast<int>(std::max_element(sample.logl, sample.logl + 3) - sample.logl);
+            const double bestLogL = sample.logl[best];
+            if (!std::isfinite(bestLogL))
+                outError("TREE-QMC quartet scoring produced a nonfinite maximum log likelihood");
+
+            // Divide all likelihoods by the maximum before summing to avoid underflow.
+            double relativeLikelihood = 1.0;
+            bool tied = false;
+            for (int k = 0; k < 3; ++k) {
+                if (k == best)
+                    continue;
+                tied |= sample.logl[k] == bestLogL;
+                relativeLikelihood += std::exp(sample.logl[k] - bestLogL);
+            }
+            if (!std::isfinite(relativeLikelihood))
+                outError("TREE-QMC quartet scoring produced an invalid likelihood weight");
+            if (tied)
+                continue;
+
+            treeqmc::SampledQuartet quartet{};
+            for (int i = 0; i < 4; ++i)
+                quartet.taxa[i] = sample.seqID[splits[best][i]];
+            quartet.weight = 1.0 / relativeLikelihood;
+            quartets.push_back(quartet);
+        }
+    }
+    return treeqmc::SpeciesTree(quartets, dict).to_string();
 }
 
 void summarizeTreeQmcPartitionTrees(PhyloSuperTreeUnlinked &trees, const Params &params) {

@@ -297,8 +297,8 @@ struct QuartetGroups{
 
 struct QuartetInfo {
     int seqID[4];
-    double logl[3];    // log-lh for {0,1}|{2,3}  {0,2}|{1,3}  {0,3}|{1,4}
-    double qweight[3]; // weight for {0,1}|{2,3}  {0,2}|{1,3}  {0,3}|{1,4}
+    double logl[3];    // log-lh for {0,1}|{2,3}  {0,2}|{1,3}  {0,3}|{1,2}
+    double qweight[3]; // weight for {0,1}|{2,3}  {0,2}|{1,3}  {0,3}|{1,2}
     int corner;        // for the 3 corners of the simplex triangle (0:top, 1:right, 2:left)
     int area;          // for the 7 areas of the simplex triangle
 			// corners (0:top, 1:right, 2:left), rectangles (3:right, 4:left, 5:bottom), 6:center
@@ -1961,10 +1961,12 @@ public:
     vector<SeqQuartetInfo> lmap_seq_quartet_info;
 
     /** generate a bunch of quartets and compute likelihood for 3 quartet trees for each replicate
-        @param lmap_num_quartets number of quartets
         @param lmap_quartet_info (OUT) vector of quartet information
+        @param LMGroups likelihood mapping groups
+        @param replacement_samples if positive, draw this many quartets with replacement and return only taxa and log likelihoods
     */
-    void computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info, QuartetGroups &LMGroups);
+    void computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info, QuartetGroups &LMGroups,
+                                   int64_t replacement_samples = 0);
 
     /** main function that performs likelihood mapping analysis (Strimmer & von Haeseler 1997) */
     void doLikelihoodMapping();

@@ -2211,6 +2211,7 @@ static int runTreeQmcChars(const Params &params) {
     try {
         InputType input_type = IN_OTHER;
         Alignment alignment(params.aln_file, params.sequence_type, input_type, "");
+        alignment.model_name = params.model_name;
         writeTreeQmcSpeciesTree(inferTreeQmcFromAlignment(alignment), params.tree_qmc_output);
     } catch (const std::exception &error) {
         outError(error.what());
@@ -2285,7 +2286,7 @@ int main(int argc, char *argv[]) {
 
     Params &params = Params::getInstance();
     parseArg(argc, argv, params);
-    string locus_prefix;
+    string ml_prefix;
     if (params.tree_qmc) {
         if (MPIHelper::getInstance().getNumProcesses() > 1) {
             if (MPIHelper::getInstance().isMaster())
@@ -2296,7 +2297,7 @@ int main(int argc, char *argv[]) {
         params.tree_qmc_output = prefix + ".speciestree.treefile";
         if (params.tree_qmc_write_gene_trees)
             params.tree_qmc_gene_trees_output = prefix + ".genetrees.treefile";
-        locus_prefix = prefix + ".loci";
+        ml_prefix = prefix + (params.partition_file ? ".loci" : ".quartets");
         const string &gene_tree_file = params.tree_qmc_gene_trees_output;
         for (const char *input : {static_cast<const char *>(params.aln_file),
                                   static_cast<const char *>(params.partition_file),
@@ -2311,9 +2312,9 @@ int main(int argc, char *argv[]) {
         if (!gene_tree_file.empty() && fileExists(gene_tree_file) && !params.ignore_checkpoint)
             outError("Output already exists: " + gene_tree_file +
                      ". Use --redo or choose a different --prefix.");
-        if (!params.partition_file)
+        if (params.tree_qmc_chars)
             return runTreeQmcChars(params);
-        params.out_prefix = &locus_prefix[0];
+        params.out_prefix = &ml_prefix[0];
         // Export the final fitted trees only when requested, after supports are assigned.
         params.suppress_output_flags |= OUT_TREEFILE;
     }
