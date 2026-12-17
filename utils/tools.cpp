@@ -5925,9 +5925,10 @@ void usage_alisim(){
 static void usage_tree_qmc() {
     cout << endl << "SPECIES TREE INFERENCE WITH TREE-QMC:" << endl
          << endl << "Usage: iqtree3 --tree-qmc -s ALIGNMENT [-p PARTITIONS] [--prefix STRING]" << endl << endl
-         << "  --tree-qmc -s FILE   Sample floor(n^3 / 10) quartets with replacement from n alignment taxa" << endl
-         << "                       Minimum 12,500 draws, capped at n choose 4" << endl
-         << "                       Score every distinct quartet when n choose 4 is at most 12,500" << endl
+         << "  --tree-qmc -s FILE   Infer a species tree from quartets of n alignment taxa" << endl
+         << "                       Budget = min(n choose 4, max(floor(n^3 / 10), small-taxon budget))" << endl
+         << "                       Small-taxon budget = min(7500, 210 + floor(7290 * max(n - 10, 0)^2 / 400))" << endl
+         << "                       Score all quartets at the n choose 4 cap, otherwise sample with replacement" << endl
          << "  --tree-qmc-chars     Infer directly from informative alignment sites" << endl
          << "  -p FILE              Infer a separate ML gene tree per partition, then summarize the trees" << endl
          << "  -m MODEL             Use this model for quartet scoring or all partition ML trees" << endl

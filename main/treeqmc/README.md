@@ -15,11 +15,21 @@ iqtree3 --tree-qmc -s data/alignment.fasta -p data/partitions.nex
 ~~~
 
 Use IQ-TREE's standard `-s` option (also `--aln` or `--msa`) for an alignment.
-With no partitions, TREE-QMC draws `floor(n^3 / 10)` quartets, with a minimum
-of 12,500 draws and a cap of `n choose 4`, where `n` is the number of alignment
-taxa. If there are at most 12,500 distinct quartets (up to 24 taxa), TREE-QMC
-evaluates every quartet once. Otherwise, it draws sets of four distinct taxa
-uniformly with replacement. Use `--seed NUM` to set the random seed.
+With no partitions, TREE-QMC sets its quartet budget using the number of
+alignment taxa `n`.
+
+~~~text
+offset = max(n - 10, 0)
+small_taxon_budget = 210 + floor(7290 * offset^2 / 400)
+draws = min(choose(n, 4), max(floor(n^3 / 10), min(7500, small_taxon_budget)))
+~~~
+
+The shifted quadratic gives 665 draws at 15 taxa and 2,032 at 20 taxa.
+The budget is 7,500 draws from 30 through 42 taxa and `floor(n^3 / 10)` from
+43 taxa onward. When the budget equals `choose(n, 4)`, as it does through
+10 taxa, TREE-QMC evaluates every quartet once. Otherwise, it draws sets of
+four distinct taxa uniformly with replacement. Use `--seed NUM` to set the
+random seed.
 
 For each draw, IQ-TREE optimizes the branch lengths of all three resolved
 quartet topologies using the alignment sites for those four taxa. It uses
@@ -63,7 +73,7 @@ contribution independently of branch weighting.
 
 | Option | Effect |
 | --- | --- |
-| `--tree-qmc-weighting none` | Give each resolved quartet unit weight before applying any per-tree weight. |
+| `--tree-qmc-weighting none` | Weight all quartets equally (before applying any per-tree weight). |
 | `--tree-qmc-weighting length` | Weight quartets using branch lengths. This is the default for partitioned input. |
 | `--tree-qmc-weighting support` | Weight quartets using ultrafast bootstrap support on the inferred gene trees. |
 | `--tree-qmc-weighting hybrid` | Weight quartets using both branch lengths and ultrafast bootstrap support. |

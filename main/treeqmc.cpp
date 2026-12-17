@@ -147,8 +147,11 @@ std::string inferTreeQmcFromQuartets(PhyloTree &fittedTree) {
     if (n < 4)
         outError("TREE-QMC quartet sampling requires at least four taxa");
     const long double distinctQuartets = static_cast<long double>(n) * (n - 1) * (n - 2) * (n - 3) / 24.0L;
-    const long double cubicCount = static_cast<long double>(n) * n * n / 10.0L;
-    const long double sampleCount = std::min(distinctQuartets, std::max(12500.0L, cubicCount));
+    const long double cubicCount = std::floor(static_cast<long double>(n) * n * n / 10.0L);
+    // The shifted quadratic reaches 7,500 at 30 taxa. Cap the offset there.
+    const size_t offset = std::min<size_t>(30, std::max<size_t>(10, n)) - 10;
+    const long double smallTaxonCount = 210 + 7290 * offset * offset / 400;
+    const long double sampleCount = std::min(distinctQuartets, std::max(smallTaxonCount, cubicCount));
     if (sampleCount >= std::numeric_limits<int64_t>::max() / sizeof(QuartetInfo) ||
         sampleCount >= std::vector<QuartetInfo>().max_size())
         outError("Too many TREE-QMC quartet samples to store");
