@@ -867,8 +867,9 @@ if(ZLIB_FOUND)
   include_directories(${ZLIB_INCLUDE_DIRS})
 else(ZLIB_FOUND)
   message ("Using own zlib-1.2.7")
-  include_directories("${PROJECT_BINARY_DIR}/zlib-1.2.7" "${PROJECT_SOURCE_DIR}/zlib-1.2.7")
-  add_subdirectory(zlib-1.2.7)
+  set(BUNDLED_ZLIB_DIR "${PROJECT_SOURCE_DIR}/cmaple/libraries/zlib-1.2.7")
+  include_directories("${PROJECT_BINARY_DIR}/zlib-1.2.7" "${BUNDLED_ZLIB_DIR}")
+  add_subdirectory("${BUNDLED_ZLIB_DIR}" "${PROJECT_BINARY_DIR}/zlib-1.2.7")
 endif(ZLIB_FOUND)
 
 ##################################################################

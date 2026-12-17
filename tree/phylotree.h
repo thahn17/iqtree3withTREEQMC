@@ -1963,10 +1963,11 @@ public:
     /** generate a bunch of quartets and compute likelihood for 3 quartet trees for each replicate
         @param lmap_quartet_info (OUT) vector of quartet information
         @param LMGroups likelihood mapping groups
-        @param replacement_samples if positive, draw this many quartets with replacement and return only taxa and log likelihoods
+        @param tree_qmc_samples if positive, score this many quartets for TREE-QMC and return only taxa and log likelihoods
+        @param enumerate_all whether TREE-QMC should score all distinct quartets instead of sampling with replacement
     */
     void computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info, QuartetGroups &LMGroups,
-                                   int64_t replacement_samples = 0);
+                                   int64_t tree_qmc_samples = 0, bool enumerate_all = false);
 
     /** main function that performs likelihood mapping analysis (Strimmer & von Haeseler 1997) */
     void doLikelihoodMapping();

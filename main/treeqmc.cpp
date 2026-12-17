@@ -162,9 +162,11 @@ std::string inferTreeQmcFromQuartets(PhyloTree &fittedTree) {
     {
         QuartetGroups groups{};
         std::vector<QuartetInfo> samples;
-        fittedTree.computeQuartetLikelihoods(samples, groups, static_cast<int64_t>(sampleCount));
+        fittedTree.computeQuartetLikelihoods(samples, groups, static_cast<int64_t>(sampleCount),
+                                            sampleCount == distinctQuartets);
         quartets.reserve(samples.size());
         constexpr int splits[3][4] = {{0, 1, 2, 3}, {0, 2, 1, 3}, {0, 3, 1, 2}};
+        constexpr double tieTolerance = 1e-4;
         for (const auto &sample : samples) {
             const int best = static_cast<int>(std::max_element(sample.logl, sample.logl + 3) - sample.logl);
             const double bestLogL = sample.logl[best];
@@ -177,7 +179,7 @@ std::string inferTreeQmcFromQuartets(PhyloTree &fittedTree) {
             for (int k = 0; k < 3; ++k) {
                 if (k == best)
                     continue;
-                tied |= sample.logl[k] == bestLogL;
+                tied |= bestLogL - sample.logl[k] <= tieTolerance;
                 relativeLikelihood += std::exp(sample.logl[k] - bestLogL);
             }
             if (!std::isfinite(relativeLikelihood))

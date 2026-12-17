@@ -3702,9 +3702,7 @@ Alignment* Alignment::extractSubAlignment(const IntVector &seq_id,
                 aln->ptn_state_freq.push_back(state_freq);
             }
         }
-        // site is examined, add to progress
-        siteMod++;
-        if (siteMod == 100) {
+        if (showMsg && ++siteMod == 100) {
             progress += 100;
             siteMod = 0;
         }

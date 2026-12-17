@@ -670,10 +670,12 @@ void finisheps(FILE *ofp, vector<SeqQuartetInfo> lmap_seq_quartet_info, int leaf
 
 
 void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info, QuartetGroups &LMGroups,
-                                          int64_t replacement_samples) {
+                                          int64_t tree_qmc_samples, bool enumerate_all) {
 
     if (leafNum < 4) 
         outError("Tree must have 4 or more taxa with unique sequences!");
+
+    const bool tree_qmc = tree_qmc_samples > 0;
         
     int qc[] = {0, 1, 2, 3,  0, 2, 1, 3,  0, 3, 1, 2};
     
@@ -684,7 +686,7 @@ void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info
     int size3, size2, size1, size0;
 
     if (LMGroups.numGroups == 0) {
-        const int sample_leaves = replacement_samples > 0 ? static_cast<int>(aln->getNSeq()) : leafNum;
+        const int sample_leaves = tree_qmc ? static_cast<int>(aln->getNSeq()) : leafNum;
         LMGroups.numGroups = 1;
         LMGroups.GroupA.resize(sample_leaves);
         for (int s = 0; s < sample_leaves; ++s)
@@ -727,7 +729,7 @@ void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info
 	   break;
     }
     
-    if (replacement_samples == 0) {
+    if (!tree_qmc || enumerate_all) {
         switch (LMGroups.numGroups) {
         case 1:
             size3 = sizeA-4;
@@ -753,14 +755,19 @@ void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info
             break;
         }
 
-        if (params->lmap_num_quartets == 0)
-            params->lmap_num_quartets = LMGroups.uniqueQuarts;
-        if (params->lmap_num_quartets > LMGroups.uniqueQuarts)
-            cout << "INFO: Number of quartets is reduced to all unique quartets " << LMGroups.uniqueQuarts << endl;
+        if (!tree_qmc) {
+            if (params->lmap_num_quartets == 0)
+                params->lmap_num_quartets = LMGroups.uniqueQuarts;
+            if (params->lmap_num_quartets > LMGroups.uniqueQuarts)
+                cout << "INFO: Number of quartets is reduced to all unique quartets " << LMGroups.uniqueQuarts << endl;
+        }
     }
 
-    const int64_t num_quartets = replacement_samples > 0 ? replacement_samples : params->lmap_num_quartets;
-    cout << "Computing " << num_quartets << " quartet likelihoods (one dot represents 100 quartets)." << endl;
+    const int64_t num_quartets = tree_qmc ? tree_qmc_samples : params->lmap_num_quartets;
+    cout << "Computing " << num_quartets << " quartet likelihoods";
+    if (tree_qmc && enumerate_all)
+        cout << " for all distinct quartets";
+    cout << " (one dot represents 100 quartets)." << endl;
     int64_t mem_required = num_quartets * sizeof(QuartetInfo);
     cout << "NOTE: " << (mem_required / 1048576) << " MB RAM (" << (mem_required / 1073741824) << " GB) is required." << endl;
     cout << endl;
@@ -769,7 +776,7 @@ void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info
     
     bool quartets_drawn = false;
     
-    if (replacement_samples > 0) {
+    if (tree_qmc && !enumerate_all) {
         // Draw before parallel scoring so the random seed fixes the sample across thread schedules.
         quartets_drawn = true;
         int *sample_stream;
@@ -916,7 +923,7 @@ void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info
         IntVector seq_id(lmap_quartet_info[qid].seqID, lmap_quartet_info[qid].seqID + 4);
         IntVector kept_partitions;
         // only keep partitions with at least 3 sequences
-        Alignment *quartet_aln = aln->extractSubAlignment(seq_id, 0, 3, &kept_partitions);
+        Alignment *quartet_aln = aln->extractSubAlignment(seq_id, 0, 3, &kept_partitions, !tree_qmc);
         if (kept_partitions.size() == 0) {
             // nothing kept
             for (int k = 0; k < 3; k++) {
@@ -970,7 +977,7 @@ void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info
                 quartet_tree->readTreeStringSeqName(quartet_tree_str);
                 quartet_tree->initializeAllPartialLh();
                 quartet_tree->wrapperFixNegativeBranch(true);
-                const double tolerance = replacement_samples > 0 ? params->loglh_epsilon : 0.1;
+                const double tolerance = tree_qmc ? params->loglh_epsilon : 0.1;
                 lmap_quartet_info[qid].logl[k] = quartet_tree->optimizeAllBranches(10, tolerance);
             }
             // reset model & rate so that they are not deleted
@@ -1001,7 +1008,7 @@ void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info
             }
             cout.flush();
         }
-        if (replacement_samples > 0)
+        if (tree_qmc)
             continue;
 
         // determine likelihood order

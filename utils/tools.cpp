@@ -5592,8 +5592,6 @@ void parseArg(int argc, char *argv[], Params &params) {
         if (params.num_runs != 1)
             outError("TREE-QMC requires a single independent ML run");
         params.ignore_identical_seqs = false;
-        if (!params.partition_file && params.num_bootstrap_samples)
-            outError("Standard bootstrap is unavailable for direct TREE-QMC quartet sampling");
         if (params.partition_file) {
             if (params.model_name.find("MERGE") != string::npos)
                 outError("Partitioned TREE-QMC estimates one tree per partition and cannot merge partitions");
@@ -5613,6 +5611,12 @@ void parseArg(int argc, char *argv[], Params &params) {
             params.partition_type = TOPO_UNLINKED;
             params.buffer_mem_save = true;
             params.print_splits_nex_file = false;
+        } else {
+            if (params.num_bootstrap_samples || params.gbo_replicates)
+                outError("Bootstrap requires partitioned input for TREE-QMC");
+            params.min_iterations = 0;
+            params.stop_condition = SC_FIXED_ITERATION;
+            params.tree_spr = false;
         }
     }
     if (!params.user_file && !params.aln_file && !params.ngs_file && !params.ngs_mapped_reads && !params.partition_file && !params.alisim_active) {
@@ -5923,6 +5927,7 @@ static void usage_tree_qmc() {
          << endl << "Usage: iqtree3 --tree-qmc -s ALIGNMENT [-p PARTITIONS] [--prefix STRING]" << endl << endl
          << "  --tree-qmc -s FILE   Sample floor(n^3 / 10) quartets with replacement from n alignment taxa" << endl
          << "                       Minimum 12,500 draws, capped at n choose 4" << endl
+         << "                       Score every distinct quartet when n choose 4 is at most 12,500" << endl
          << "  --tree-qmc-chars     Infer directly from informative alignment sites" << endl
          << "  -p FILE              Infer a separate ML gene tree per partition, then summarize the trees" << endl
          << "  -m MODEL             Use this model for quartet scoring or all partition ML trees" << endl

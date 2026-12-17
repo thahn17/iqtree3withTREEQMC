@@ -17,15 +17,16 @@ iqtree3 --tree-qmc -s data/alignment.fasta -p data/partitions.nex
 Use IQ-TREE's standard `-s` option (also `--aln` or `--msa`) for an alignment.
 With no partitions, TREE-QMC draws `floor(n^3 / 10)` quartets, with a minimum
 of 12,500 draws and a cap of `n choose 4`, where `n` is the number of alignment
-taxa. Each draw selects four distinct taxa uniformly. The draws are made
-with replacement, so a set can contribute multiple times. Use `--seed NUM`
-to set the random seed.
+taxa. If there are at most 12,500 distinct quartets (up to 24 taxa), TREE-QMC
+evaluates every quartet once. Otherwise, it draws sets of four distinct taxa
+uniformly with replacement. Use `--seed NUM` to set the random seed.
 
 For each draw, IQ-TREE optimizes the branch lengths of all three resolved
 quartet topologies using the alignment sites for those four taxa. It uses
-the model parameters fitted to the full alignment. The highest likelihood
-topology contributes its likelihood divided by the sum of the three
-likelihoods. TREE-QMC skips exact ties for the highest likelihood.
+the model parameters fitted on a starting tree for the full alignment. The
+highest likelihood topology contributes its likelihood divided by the sum of
+the three likelihoods. TREE-QMC skips a quartet when its two best
+log-likelihoods differ by at most `0.0001`.
 Also cite [Han and Molloy, 2025] when using these likelihood-weighted quartets.
 
 Use `--tree-qmc-chars` with an alignment alone to use the character method.

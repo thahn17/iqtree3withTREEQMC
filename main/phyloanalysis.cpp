@@ -2834,6 +2834,15 @@ void printMiscInfo(Params &params, IQTree &iqtree, double *pattern_lh) {
 
 }
 
+static void printTotalAnalysisTime(Params &params) {
+    params.run_time = getCPUTime() - params.startCPUTime;
+    const double wall_time = getRealTime() - params.start_real_time;
+    cout << "Total CPU time used: " << (double)params.run_time << " sec ("
+         << convert_time(params.run_time) << ")" << endl;
+    cout << "Total wall-clock time used: " << wall_time << " sec ("
+         << convert_time(wall_time) << ")" << endl;
+}
+
 void printFinalSearchInfo(Params &params, IQTree &iqtree, double search_cpu_time, double search_real_time) {
     
     if (iqtree.isTreeMix()) {
@@ -2862,7 +2871,6 @@ void printFinalSearchInfo(Params &params, IQTree &iqtree, double search_cpu_time
         }
     }
 
-    params.run_time = (getCPUTime() - params.startCPUTime);
     cout << endl;
     cout << "Total number of iterations: " << iqtree.stop_rule.getCurIt() << endl;
 //    cout << "Total number of partial likelihood vector computations: " << iqtree.num_partial_lh_computations << endl;
@@ -2870,11 +2878,8 @@ void printFinalSearchInfo(Params &params, IQTree &iqtree, double search_cpu_time
             << " sec (" << convert_time(search_cpu_time) << ")" << endl;
     cout << "Wall-clock time used for tree search: " << search_real_time
             << " sec (" << convert_time(search_real_time) << ")" << endl;
-    cout << "Total CPU time used: " << (double) params.run_time << " sec ("
-            << convert_time((double) params.run_time) << ")" << endl;
-    cout << "Total wall-clock time used: "
-            << getRealTime() - params.start_real_time << " sec ("
-            << convert_time(getRealTime() - params.start_real_time) << ")" << endl;
+    if (!params.tree_qmc)
+        printTotalAnalysisTime(params);
 
 }
 
@@ -4011,7 +4016,7 @@ void runTreeReconstruction(Params &params, IQTree* &iqtree) {
         }
     }
 
-    if (params.gbo_replicates > 0 && iqtree->leafNum > 3) {
+    if (params.gbo_replicates > 0 && (iqtree->leafNum > 3 || iqtree->isSuperTreeUnlinked())) {
         cout << "Creating " << RESAMPLE_NAME << " support values..." << endl;
         if (!params.online_bootstrap)
             outError("Obsolete feature");
@@ -5394,16 +5399,6 @@ void runPhyloAnalysis(Params &params, Checkpoint *checkpoint, IQTree *&tree, Ali
         if (params.ancestral_site_concordance)
             tree->computeAllAncestralSiteConcordance();
 
-        if (MPIHelper::getInstance().isMaster()) {
-            reportPhyloAnalysis(params, *tree, *model_info);
-        }
-
-        // reinsert identical sequences
-        if (tree->removed_seqs.size() > 0) {
-            // BUG FIX: dont use reinsertIdenticalSeqs anymore
-            tree->insertTaxa(tree->removed_seqs, tree->twin_seqs);
-            tree->printResultTree();
-        }
         if (!params.tree_qmc_output.empty()) {
             if (params.partition_file) {
                 auto *gene_trees = dynamic_cast<PhyloSuperTreeUnlinked *>(tree);
@@ -5413,6 +5408,18 @@ void runPhyloAnalysis(Params &params, Checkpoint *checkpoint, IQTree *&tree, Ali
             } else {
                 writeTreeQmcSpeciesTree(inferTreeQmcFromQuartets(*tree), params.tree_qmc_output);
             }
+            printTotalAnalysisTime(params);
+        }
+
+        if (MPIHelper::getInstance().isMaster()) {
+            reportPhyloAnalysis(params, *tree, *model_info);
+        }
+
+        // reinsert identical sequences
+        if (tree->removed_seqs.size() > 0) {
+            // BUG FIX: dont use reinsertIdenticalSeqs anymore
+            tree->insertTaxa(tree->removed_seqs, tree->twin_seqs);
+            tree->printResultTree();
         }
         if (create_model_info)
             delete model_info;

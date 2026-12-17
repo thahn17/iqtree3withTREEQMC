@@ -56,6 +56,9 @@ with as few as just 3 clicks! Try it out at:
 * CIPRES Gateway: <https://www.phylo.org>
 * Los Alamos Laboratories: <https://www.hiv.lanl.gov/content/sequence/IQTREE/iqtree.html>
 
+Source builds include CMAPLE (`3d45b1ab`), LSD2 (`c61110f3`), SPRNG,
+terraphast, and vectorclass from [upstream IQ-TREE](https://github.com/iqtree/iqtree3).
+
 User support
 ------------
 

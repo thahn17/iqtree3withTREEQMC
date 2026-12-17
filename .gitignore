@@ -28,10 +28,9 @@ cmake-build-debug/
 *.log
 /.vs/
 example/
-sprng/
-terraphast/
-vectorclass/
+!/cmaple/example/
 zlib-1.2.7/
+!/cmaple/libraries/zlib-1.2.7/
 /.direnv/
 /.envrc
 softwipe_build

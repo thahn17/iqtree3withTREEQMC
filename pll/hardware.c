@@ -6,6 +6,10 @@
 #include <string.h>
 #include "hardware.h"
 
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
+
 #define PLL_FEAT_AVAIL(x,y) (((x) & (y)) == (y))
 #define PLL_SYS_CPU_DIR_PATH "/sys/devices/system/cpu/"
 
@@ -23,7 +27,7 @@ static __inline void cpuid(unsigned int op, int count,
                          unsigned int *eax, unsigned int *ebx,
                          unsigned int *ecx, unsigned int *edx)
 {
-#if defined(WIN32) || defined(WIN64)
+#if defined(_MSC_VER)
 	__int32 regs[4];
 	__cpuid((int*)regs, (int)op);
 	*eax = regs[0];
