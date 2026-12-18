@@ -15,8 +15,8 @@ iqtree3 --tree-qmc -s data/alignment.fasta -p data/partitions.nex
 ~~~
 
 Use IQ-TREE's standard `-s` option (also `--aln` or `--msa`) for an alignment.
-With no partitions, TREE-QMC sets its quartet budget using the number of
-alignment taxa `n`.
+In quartet sampling mode, TREE-QMC sets its quartet budget using the number
+of alignment taxa `n`.
 
 ~~~text
 offset = max(n - 10, 0)
@@ -48,10 +48,30 @@ each partition using the same tree search as `-S`. TREE-QMC constructs the
 quartet graph from those gene trees. Gene trees with fewer than four represented
 taxa supply no quartet evidence.
 
+## Quartet sampling with partitions
+
+Add `--tree-qmc-quartets` to sample quartets from a partitioned alignment.
+IQ-TREE fits a model separately on a starting tree for each partition.
+Every partition then scores the same four-taxon draws under its own fitted
+model, optimizing branch lengths for all three resolutions. A partition
+contributes to a draw only when it contains all four taxa.
+
+For each resolution, TREE-QMC sums the partition log likelihoods, which is
+equivalent to multiplying the likelihoods. The best resolution and its
+weight are computed from the combined likelihoods using the same rule as
+for unpartitioned quartet sampling.
+
+`-treew`, `--tree-qmc-weighting`, and bootstrap options are incompatible
+with `--tree-qmc-quartets`.
+
+~~~text
+iqtree3 --tree-qmc -s data/alignment.fasta -p data/partitions.nex --tree-qmc-quartets
+~~~
+
 ## Substitution model
 
 Use IQ-TREE's standard `-m MODEL` (also `--model`) to select the substitution
-model. When scoring sampled quartets, IQ-TREE fits the model on the full
+model. In unpartitioned quartet sampling, IQ-TREE fits the model on the full
 alignment and uses ModelFinder to select a model if `-m` is omitted.
 Quartet scoring requires a reversible model with one branch length per edge.
 
@@ -90,14 +110,15 @@ iqtree3 --tree-qmc -s data/alignment.fasta -p data/partitions.nex --tree-qmc-wei
 
 ## Output
 
-Both workflows write the species topology to `PREFIX.speciestree.treefile`
+TREE-QMC writes the species topology to `PREFIX.speciestree.treefile`
 in Newick format. With `data/alignment.fasta`, the default filename is
 `alignment.fasta.speciestree.treefile` in the working directory. IQ-TREE writes
 the direct workflow's model-fitting files with the prefix `PREFIX.quartets`. In the
 partitioned workflow, add `--tree-qmc-write-gene-trees` to also write
 `PREFIX.genetrees.treefile`.
-It contains one ML gene tree per line in partition order, with branch lengths
-and any support values computed during the ML search. Use `--prefix` (or
+It contains one tree per line in partition order, with branch lengths
+and any support values computed during ML search. In partitioned quartet
+mode, it contains the starting trees used for model fitting. Use `--prefix` (or
 `-pre`) to set the location and prefix for both files. The following command
 writes `results/run1.speciestree.treefile` and `results/run1.genetrees.treefile`.
 

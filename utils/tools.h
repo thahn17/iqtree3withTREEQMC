@@ -948,6 +948,7 @@ public:
 
     bool tree_qmc;
     bool tree_qmc_chars;
+    bool tree_qmc_quartets;
     bool tree_qmc_write_gene_trees;
     std::string tree_qmc_output;
     std::string tree_qmc_gene_trees_output;

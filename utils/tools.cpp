@@ -1173,6 +1173,10 @@ void parseArg(int argc, char *argv[], Params &params) {
                 params.tree_qmc_chars = true;
                 continue;
             }
+            if (strcmp(argv[cnt], "--tree-qmc-quartets") == 0) {
+                params.tree_qmc_quartets = true;
+                continue;
+            }
             if (strcmp(argv[cnt], "--tree-qmc-weighting") == 0) {
                 if (++cnt >= argc)
                     throw "Use --tree-qmc-weighting none|length|support|hybrid";
@@ -5562,6 +5566,14 @@ void parseArg(int argc, char *argv[], Params &params) {
         outError("--tree-qmc-write-gene-trees requires --tree-qmc");
     if (params.tree_qmc_chars && (!params.tree_qmc || params.partition_file))
         outError("--tree-qmc-chars requires --tree-qmc with an alignment and no partitions");
+    if (params.tree_qmc_quartets && (!params.tree_qmc || !params.partition_file))
+        outError("--tree-qmc-quartets requires --tree-qmc and a partition file");
+    if (params.tree_qmc_quartets && !params.tree_qmc_weighting.empty())
+        outError("--tree-qmc-quartets cannot be combined with --tree-qmc-weighting");
+    if (params.tree_qmc_quartets && params.tree_weight_file)
+        outError("--tree-qmc-quartets cannot be combined with -treew");
+    if (params.tree_qmc_quartets && (params.aLRT_replicates || params.aBayes_test || params.localbp_replicates))
+        outError("--tree-qmc-quartets cannot be combined with gene tree branch support tests");
     if (params.tree_qmc) {
         if (!params.aln_file) {
             if (MPIHelper::getInstance().isMaster())
@@ -5580,18 +5592,27 @@ void parseArg(int argc, char *argv[], Params &params) {
                 outError("TREE-QMC gene tree weighting requires a partition file");
             if (params.tree_qmc_chars)
                 return;
-            if (params.pll)
-                outError("TREE-QMC quartet scoring requires IQ-TREE's native likelihood kernel");
         }
+        const bool sampleQuartets = !params.partition_file || params.tree_qmc_quartets;
+        if (sampleQuartets && params.pll)
+            outError("TREE-QMC quartet scoring requires IQ-TREE's native likelihood kernel");
         if (params.inference_alg != ALG_IQ_TREE || params.compute_SPRTA ||
             params.aln_output || params.symtest_only || params.memCheck ||
-            params.fixed_branch_length != BRLEN_OPTIMIZE || (params.partition_file && params.min_iterations == 0) ||
+            params.fixed_branch_length != BRLEN_OPTIMIZE || (!sampleQuartets && params.min_iterations == 0) ||
             params.model_name.find("ONLY") != string::npos ||
             (params.model_name.substr(0, 2) == "MF" && params.model_name.substr(0, 3) != "MFP"))
             outError("Likelihood-based TREE-QMC requires IQ-TREE ML model fitting with branch length optimization");
         if (params.num_runs != 1)
             outError("TREE-QMC requires a single independent ML run");
         params.ignore_identical_seqs = false;
+        if (sampleQuartets) {
+            if (params.num_bootstrap_samples || params.gbo_replicates)
+                outError(params.tree_qmc_quartets ? "--tree-qmc-quartets cannot be combined with bootstrap"
+                                                 : "Bootstrap requires partitioned input for TREE-QMC");
+            params.min_iterations = 0;
+            params.stop_condition = SC_FIXED_ITERATION;
+            params.tree_spr = false;
+        }
         if (params.partition_file) {
             if (params.model_name.find("MERGE") != string::npos)
                 outError("Partitioned TREE-QMC estimates one tree per partition and cannot merge partitions");
@@ -5611,12 +5632,6 @@ void parseArg(int argc, char *argv[], Params &params) {
             params.partition_type = TOPO_UNLINKED;
             params.buffer_mem_save = true;
             params.print_splits_nex_file = false;
-        } else {
-            if (params.num_bootstrap_samples || params.gbo_replicates)
-                outError("Bootstrap requires partitioned input for TREE-QMC");
-            params.min_iterations = 0;
-            params.stop_condition = SC_FIXED_ITERATION;
-            params.tree_spr = false;
         }
     }
     if (!params.user_file && !params.aln_file && !params.ngs_file && !params.ngs_mapped_reads && !params.partition_file && !params.alisim_active) {
@@ -5930,6 +5945,7 @@ static void usage_tree_qmc() {
          << "                       Small-taxon budget = min(7500, 210 + floor(7290 * max(n - 10, 0)^2 / 400))" << endl
          << "                       Score all quartets at the n choose 4 cap, otherwise sample with replacement" << endl
          << "  --tree-qmc-chars     Infer directly from informative alignment sites" << endl
+         << "  --tree-qmc-quartets  With -p, sample quartets and combine likelihoods across partitions" << endl
          << "  -p FILE              Infer a separate ML gene tree per partition, then summarize the trees" << endl
          << "  -m MODEL             Use this model for quartet scoring or all partition ML trees" << endl
          << "                       Direct quartet scoring uses ModelFinder by default" << endl
@@ -7206,6 +7222,7 @@ void Params::setDefault() {
     out_file = nullptr;
     tree_qmc = false;
     tree_qmc_chars = false;
+    tree_qmc_quartets = false;
     tree_qmc_write_gene_trees = false;
     tree_qmc_output.clear();
     tree_qmc_gene_trees_output.clear();

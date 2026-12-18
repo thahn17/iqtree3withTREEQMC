@@ -138,12 +138,15 @@ void writeTreeQmcSpeciesTree(const std::string &speciesTree, const std::string &
         std::cout << "TREE-QMC species tree written to " << outputPath << std::endl;
 }
 
-std::string inferTreeQmcFromQuartets(PhyloTree &fittedTree) {
-    if (fittedTree.isSuperTree() || fittedTree.isTreeMix() || fittedTree.isMixlen() ||
-        !fittedTree.getModel() || !fittedTree.getModel()->isReversible())
-        outError("TREE-QMC quartet scoring requires a fitted reversible model with one branch length per edge");
+namespace {
 
-    const size_t n = fittedTree.aln->getNSeq();
+void validateQuartetModel(PhyloTree &tree) {
+    if (tree.isSuperTree() || tree.isTreeMix() || tree.isMixlen() ||
+        !tree.getModel() || !tree.getModel()->isReversible())
+        outError("TREE-QMC quartet scoring requires a fitted reversible model with one branch length per edge");
+}
+
+std::vector<QuartetInfo> drawQuartets(size_t n, int seed) {
     if (n < 4)
         outError("TREE-QMC quartet sampling requires at least four taxa");
     const long double distinctQuartets = static_cast<long double>(n) * (n - 1) * (n - 2) * (n - 3) / 24.0L;
@@ -156,48 +159,147 @@ std::string inferTreeQmcFromQuartets(PhyloTree &fittedTree) {
         sampleCount >= std::vector<QuartetInfo>().max_size())
         outError("Too many TREE-QMC quartet samples to store");
 
+    std::vector<QuartetInfo> samples(static_cast<size_t>(sampleCount));
+    if (sampleCount == distinctQuartets) {
+        size_t index = 0;
+        for (size_t a = 0; a < n - 3; ++a)
+            for (size_t b = a + 1; b < n - 2; ++b)
+                for (size_t c = b + 1; c < n - 1; ++c)
+                    for (size_t d = c + 1; d < n; ++d) {
+                        auto &ids = samples[index++].seqID;
+                        ids[0] = a;
+                        ids[1] = b;
+                        ids[2] = c;
+                        ids[3] = d;
+                    }
+        return samples;
+    }
+
+    int *stream;
+    init_random(seed, false, &stream);
+    for (auto &sample : samples) {
+        for (int i = 0; i < 4; ++i) {
+            int *end = sample.seqID + i;
+            do {
+                *end = random_int(n, stream);
+            } while (std::find(sample.seqID, end, *end) != end);
+        }
+        std::sort(sample.seqID, sample.seqID + 4);
+    }
+    finish_random(stream);
+    return samples;
+}
+
+std::string summarizeQuartets(const Alignment &alignment, std::vector<QuartetInfo> samples) {
     treeqmc::Dict dict;
-    for (size_t taxon = 0; taxon < n; ++taxon)
-        dict.label2index(fittedTree.aln->getSeqName(taxon));
+    for (size_t taxon = 0; taxon < alignment.getNSeq(); ++taxon)
+        dict.label2index(alignment.getSeqName(taxon));
     dict.update_singletons();
 
     std::vector<treeqmc::SampledQuartet> quartets;
-    {
-        QuartetGroups groups{};
-        std::vector<QuartetInfo> samples;
-        fittedTree.computeQuartetLikelihoods(samples, groups, static_cast<int64_t>(sampleCount),
-                                            sampleCount == distinctQuartets);
-        quartets.reserve(samples.size());
-        constexpr int splits[3][4] = {{0, 1, 2, 3}, {0, 2, 1, 3}, {0, 3, 1, 2}};
-        constexpr double tieTolerance = 1e-4;
-        for (const auto &sample : samples) {
-            const int best = static_cast<int>(std::max_element(sample.logl, sample.logl + 3) - sample.logl);
-            const double bestLogL = sample.logl[best];
-            if (!std::isfinite(bestLogL))
-                outError("TREE-QMC quartet scoring produced a nonfinite maximum log likelihood");
+    quartets.reserve(samples.size());
+    constexpr int splits[3][4] = {{0, 1, 2, 3}, {0, 2, 1, 3}, {0, 3, 1, 2}};
+    constexpr double tieTolerance = 1e-4;
+    for (const auto &sample : samples) {
+        const int best = static_cast<int>(std::max_element(sample.logl, sample.logl + 3) - sample.logl);
+        const double bestLogL = sample.logl[best];
+        if (!std::isfinite(bestLogL))
+            outError("TREE-QMC quartet scoring produced a nonfinite maximum log likelihood");
 
-            // Divide all likelihoods by the maximum before summing to avoid underflow.
-            double relativeLikelihood = 1.0;
-            bool tied = false;
-            for (int k = 0; k < 3; ++k) {
-                if (k == best)
-                    continue;
-                tied |= bestLogL - sample.logl[k] <= tieTolerance;
-                relativeLikelihood += std::exp(sample.logl[k] - bestLogL);
-            }
-            if (!std::isfinite(relativeLikelihood))
-                outError("TREE-QMC quartet scoring produced an invalid likelihood weight");
-            if (tied)
+        // Divide all likelihoods by the maximum before summing to avoid underflow.
+        double relativeLikelihood = 1.0;
+        bool tied = false;
+        for (int k = 0; k < 3; ++k) {
+            if (k == best)
                 continue;
+            tied |= bestLogL - sample.logl[k] <= tieTolerance;
+            relativeLikelihood += std::exp(sample.logl[k] - bestLogL);
+        }
+        if (!std::isfinite(relativeLikelihood))
+            outError("TREE-QMC quartet scoring produced an invalid likelihood weight");
+        if (tied)
+            continue;
 
-            treeqmc::SampledQuartet quartet{};
-            for (int i = 0; i < 4; ++i)
-                quartet.taxa[i] = sample.seqID[splits[best][i]];
-            quartet.weight = 1.0 / relativeLikelihood;
-            quartets.push_back(quartet);
+        treeqmc::SampledQuartet quartet{};
+        for (int i = 0; i < 4; ++i)
+            quartet.taxa[i] = sample.seqID[splits[best][i]];
+        quartet.weight = 1.0 / relativeLikelihood;
+        quartets.push_back(quartet);
+    }
+    std::vector<QuartetInfo>().swap(samples);
+    return treeqmc::SpeciesTree(quartets, dict).to_string();
+}
+
+std::vector<double> readTreeWeights(const char *path) {
+    if (!path)
+        return {};
+    std::ifstream input(path);
+    std::vector<double> weights;
+    for (std::string token; input >> token;)
+        weights.push_back(convert_double(token.c_str()));
+    if (input.bad() || !input.eof() || weights.empty())
+        outError("Cannot read TREE-QMC weights from " + std::string(path));
+    return weights;
+}
+
+std::string inferFromPartitionQuartets(PhyloSuperTreeUnlinked &trees, int seed) {
+    const auto &alignment = static_cast<const SuperAlignment &>(*trees.aln);
+    auto samples = drawQuartets(alignment.getNSeq(), seed);
+    std::cout << "TREE-QMC drew " << samples.size() << " shared quartets for " << trees.size() << " partitions" << std::endl;
+    constexpr size_t batchSize = 65536;
+    std::vector<QuartetInfo> batch;
+    std::vector<size_t> drawIndices;
+    bool scoredAny = false;
+    for (size_t locus = 0; locus < trees.size(); ++locus) {
+        PhyloTree &tree = *trees[locus];
+        if (tree.aln->getNSeq() < 4)
+            continue;
+        validateQuartetModel(tree);
+        std::cout << "TREE-QMC scoring partition " << tree.aln->name << std::endl;
+        for (size_t first = 0; first < samples.size(); first += batchSize) {
+            batch.clear();
+            drawIndices.clear();
+            for (size_t i = first; i < std::min(first + batchSize, samples.size()); ++i) {
+                QuartetInfo local{};
+                for (int taxon = 0; taxon < 4; ++taxon)
+                    local.seqID[taxon] = alignment.taxa_index[samples[i].seqID[taxon]][locus];
+                // Preserve the global taxon order so each score maps to the same resolution.
+                if (std::any_of(local.seqID, local.seqID + 4, [](int id) { return id < 0; }))
+                    continue;
+                batch.push_back(local);
+                drawIndices.push_back(i);
+            }
+            if (batch.empty())
+                continue;
+            QuartetGroups groups{};
+            tree.computeQuartetLikelihoods(batch, groups, true);
+            scoredAny = true;
+            for (size_t i = 0; i < batch.size(); ++i) {
+                const auto &scores = batch[i].logl;
+                const double best = *std::max_element(scores, scores + 3);
+                auto &combined = samples[drawIndices[i]].logl;
+                for (int resolution = 0; resolution < 3; ++resolution) {
+                    if (!std::isfinite(scores[resolution]))
+                        outError("TREE-QMC quartet scoring produced a nonfinite log likelihood in partition " + tree.aln->name);
+                    // Subtract a common offset before combining log likelihoods.
+                    combined[resolution] += scores[resolution] - best;
+                }
+            }
         }
     }
-    return treeqmc::SpeciesTree(quartets, dict).to_string();
+    if (!scoredAny)
+        outError("TREE-QMC requires a sampled quartet present in at least one partition");
+    return summarizeQuartets(alignment, std::move(samples));
+}
+
+} // namespace
+
+std::string inferTreeQmcFromQuartets(PhyloTree &fittedTree) {
+    validateQuartetModel(fittedTree);
+    auto samples = drawQuartets(fittedTree.aln->getNSeq(), Params::getInstance().ran_seed);
+    QuartetGroups groups{};
+    fittedTree.computeQuartetLikelihoods(samples, groups, true);
+    return summarizeQuartets(*fittedTree.aln, std::move(samples));
 }
 
 void summarizeTreeQmcPartitionTrees(PhyloSuperTreeUnlinked &trees, const Params &params) {
@@ -209,21 +311,14 @@ void summarizeTreeQmcPartitionTrees(PhyloSuperTreeUnlinked &trees, const Params 
             weighting = 's';
         else if (params.tree_qmc_weighting == "hybrid")
             weighting = 'h';
-        std::vector<double> geneTreeWeights;
-        if (params.tree_weight_file) {
-            std::ifstream weights(params.tree_weight_file);
-            std::string token;
-            while (weights >> token)
-                geneTreeWeights.push_back(convert_double(token.c_str()));
-            if (weights.bad() || !weights.eof() || geneTreeWeights.empty())
-                outError("Cannot read TREE-QMC weights from " + std::string(params.tree_weight_file));
-        }
-
-        // Serialize the fitted trees in partition order with their optimized lengths.
         std::stringstream geneTrees;
-        trees.printTree(geneTrees, WT_BR_LEN | WT_SORT_TAXA | WT_NEWLINE);
-        geneTrees.seekg(0);
-        const std::string speciesTree = inferFromGeneTrees(geneTrees, weighting, geneTreeWeights);
+        if (!params.tree_qmc_quartets || !params.tree_qmc_gene_trees_output.empty()) {
+            trees.printTree(geneTrees, WT_BR_LEN | WT_SORT_TAXA | WT_NEWLINE);
+            geneTrees.seekg(0);
+        }
+        const std::string speciesTree = params.tree_qmc_quartets
+            ? inferFromPartitionQuartets(trees, params.ran_seed)
+            : inferFromGeneTrees(geneTrees, weighting, readTreeWeights(params.tree_weight_file));
         if (!params.tree_qmc_gene_trees_output.empty()) {
             const std::string &path = params.tree_qmc_gene_trees_output;
             std::ofstream output(path);

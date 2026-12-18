@@ -670,13 +670,11 @@ void finisheps(FILE *ofp, vector<SeqQuartetInfo> lmap_seq_quartet_info, int leaf
 
 
 void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info, QuartetGroups &LMGroups,
-                                          int64_t tree_qmc_samples, bool enumerate_all) {
+                                          bool tree_qmc) {
 
     if (leafNum < 4) 
         outError("Tree must have 4 or more taxa with unique sequences!");
 
-    const bool tree_qmc = tree_qmc_samples > 0;
-        
     int qc[] = {0, 1, 2, 3,  0, 2, 1, 3,  0, 3, 1, 2};
     
     double onethird = 1.0/3.0;
@@ -729,7 +727,7 @@ void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info
 	   break;
     }
     
-    if (!tree_qmc || enumerate_all) {
+    if (!tree_qmc) {
         switch (LMGroups.numGroups) {
         case 1:
             size3 = sizeA-4;
@@ -755,43 +753,24 @@ void PhyloTree::computeQuartetLikelihoods(vector<QuartetInfo> &lmap_quartet_info
             break;
         }
 
-        if (!tree_qmc) {
-            if (params->lmap_num_quartets == 0)
-                params->lmap_num_quartets = LMGroups.uniqueQuarts;
-            if (params->lmap_num_quartets > LMGroups.uniqueQuarts)
-                cout << "INFO: Number of quartets is reduced to all unique quartets " << LMGroups.uniqueQuarts << endl;
-        }
+        if (params->lmap_num_quartets == 0)
+            params->lmap_num_quartets = LMGroups.uniqueQuarts;
+        if (params->lmap_num_quartets > LMGroups.uniqueQuarts)
+            cout << "INFO: Number of quartets is reduced to all unique quartets " << LMGroups.uniqueQuarts << endl;
     }
 
-    const int64_t num_quartets = tree_qmc ? tree_qmc_samples : params->lmap_num_quartets;
+    const int64_t num_quartets = tree_qmc ? lmap_quartet_info.size() : params->lmap_num_quartets;
     cout << "Computing " << num_quartets << " quartet likelihoods";
-    if (tree_qmc && enumerate_all)
-        cout << " for all distinct quartets";
     cout << " (one dot represents 100 quartets)." << endl;
     int64_t mem_required = num_quartets * sizeof(QuartetInfo);
     cout << "NOTE: " << (mem_required / 1048576) << " MB RAM (" << (mem_required / 1073741824) << " GB) is required." << endl;
     cout << endl;
     
-    lmap_quartet_info.resize(num_quartets);
-    
-    bool quartets_drawn = false;
-    
-    if (tree_qmc && !enumerate_all) {
-        // Draw before parallel scoring so the random seed fixes the sample across thread schedules.
-        quartets_drawn = true;
-        int *sample_stream;
-        init_random(params->ran_seed, false, &sample_stream);
-        for (QuartetInfo &quartet : lmap_quartet_info) {
-            for (int i = 0; i < 4; ++i) {
-                int *previous_end = quartet.seqID + i;
-                do {
-                    quartet.seqID[i] = LMGroups.GroupA[random_int(sizeA, sample_stream)];
-                } while (std::find(quartet.seqID, previous_end, quartet.seqID[i]) != previous_end);
-            }
-            std::sort(quartet.seqID, quartet.seqID + 4);
-        }
-        finish_random(sample_stream);
-    } else if (num_quartets == LMGroups.uniqueQuarts) {
+    if (!tree_qmc)
+        lmap_quartet_info.resize(num_quartets);
+
+    bool quartets_drawn = tree_qmc;
+    if (!tree_qmc && num_quartets == LMGroups.uniqueQuarts) {
         // draw all unique quartets now
         quartets_drawn = true;
         int64_t qid = 0;

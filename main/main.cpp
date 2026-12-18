@@ -1690,6 +1690,7 @@ void processNCBITree(Params &params) {
 
 
 outstreambuf* outstreambuf::open( const char* name, ios::openmode mode) {
+    fout_buf = nullptr;
     if (!(Params::getInstance().suppress_output_flags & OUT_LOG)) {
         if (MPIHelper::getInstance().isMaster()) {
             fout.open(name, mode);
@@ -1807,13 +1808,13 @@ protected:
         if (cout_buf->sputc(c) == EOF) {
             return EOF;
         }
-        if (fout_buf->sputc(c) == EOF) return EOF;
+        if (fout_buf && fout_buf->sputc(c) == EOF) return EOF;
         return c;
     }
     
     virtual int sync() {
         cout_buf->pubsync();
-        return fout_buf->pubsync();
+        return fout_buf ? fout_buf->pubsync() : 0;
     }
 };
 
