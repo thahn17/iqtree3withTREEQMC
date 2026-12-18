@@ -5566,6 +5566,8 @@ void parseArg(int argc, char *argv[], Params &params) {
         outError("--tree-qmc-write-gene-trees requires --tree-qmc");
     if (params.tree_qmc_chars && (!params.tree_qmc || params.partition_file))
         outError("--tree-qmc-chars requires --tree-qmc with an alignment and no partitions");
+    if (params.tree_qmc_chars && !params.model_name.empty())
+        outError("--tree-qmc-chars cannot be combined with a substitution model (-m or --model)");
     if (params.tree_qmc_quartets && (!params.tree_qmc || !params.partition_file))
         outError("--tree-qmc-quartets requires --tree-qmc and a partition file");
     if (params.tree_qmc_quartets && !params.tree_qmc_weighting.empty())
