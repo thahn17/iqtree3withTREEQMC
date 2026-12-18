@@ -2303,9 +2303,7 @@ int main(int argc, char *argv[]) {
         for (const char *input : {static_cast<const char *>(params.aln_file),
                                   static_cast<const char *>(params.partition_file),
                                   static_cast<const char *>(params.tree_weight_file)}) {
-            if (input && (params.tree_qmc_output == input ||
-                          (!gene_tree_file.empty() && gene_tree_file == input)))
-                outError("TREE-QMC output would overwrite an input file. Choose a different --prefix.");
+            checkTreeQmcOutputPaths(params, input);
         }
         if (fileExists(params.tree_qmc_output) && !params.ignore_checkpoint)
             outError("Output already exists: " + params.tree_qmc_output +

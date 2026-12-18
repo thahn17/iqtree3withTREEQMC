@@ -26,6 +26,7 @@
 #include "starttree.h" //for START_TREE_RECOGNIZED macro.
 #include "timeutil.h"
 #include "MPIHelper.h"
+#include "randomstream.h"
 #ifndef CLANG_UNDER_VS
     #include <dirent.h>
 #else
@@ -38,6 +39,7 @@
     #endif
 #endif
 #include <thread>
+#include <mutex>
 
 
 #if defined(Backtrace_FOUND)
@@ -5574,7 +5576,7 @@ void parseArg(int argc, char *argv[], Params &params) {
         outError("--tree-qmc-quartets cannot be combined with --tree-qmc-weighting");
     if (params.tree_qmc_quartets && params.tree_weight_file)
         outError("--tree-qmc-quartets cannot be combined with -treew");
-    if (params.tree_qmc_quartets && (params.aLRT_replicates || params.aBayes_test || params.localbp_replicates))
+    if (params.tree_qmc_quartets && (params.aLRT_replicates || params.aLRT_test || params.aBayes_test || params.localbp_replicates))
         outError("--tree-qmc-quartets cannot be combined with gene tree branch support tests");
     if (params.tree_qmc) {
         if (!params.aln_file) {
@@ -5592,8 +5594,11 @@ void parseArg(int argc, char *argv[], Params &params) {
                 (!params.tree_qmc_weighting.empty() &&
                  (!params.tree_qmc_chars || params.tree_qmc_weighting != "none")))
                 outError("TREE-QMC gene tree weighting requires a partition file");
-            if (params.tree_qmc_chars)
+            if (params.tree_qmc_chars) {
+                if (params.num_bootstrap_samples || params.gbo_replicates)
+                    outError("--tree-qmc-chars cannot be combined with bootstrap");
                 return;
+            }
         }
         const bool sampleQuartets = !params.partition_file || params.tree_qmc_quartets;
         if (sampleQuartets && params.pll)
@@ -6601,6 +6606,24 @@ int finish_random() {
 /******************/
 
 int *randstream;
+static thread_local int *scoped_random_stream = nullptr;
+static std::mutex sprng_stream_mutex;
+
+int *getRandomStream() {
+    return scoped_random_stream ? scoped_random_stream : randstream;
+}
+
+ScopedRandomStream::ScopedRandomStream(int seed) : previous(scoped_random_stream) {
+    init_random(seed, false, &stream);
+    if (!stream)
+        outError("Cannot initialize the random stream for a partition");
+    scoped_random_stream = stream;
+}
+
+ScopedRandomStream::~ScopedRandomStream() {
+    scoped_random_stream = previous;
+    finish_random(stream);
+}
 /**
    vector of random streams for multiple threads
  **/
@@ -6613,6 +6636,8 @@ vector<int*> rstream_vec;
 vector<default_random_engine> generator_vec;
 
 int init_random(int seed, bool write_info, int** rstream) {
+    // SPRNG shares stream bookkeeping and prime initialization across threads.
+    const std::lock_guard<std::mutex> lock(sprng_stream_mutex);
     //    srand((unsigned) time(nullptr));
     if (seed < 0)
         seed = make_sprng_seed();
@@ -6646,6 +6671,7 @@ int init_random(int seed, bool write_info, int** rstream) {
 } /* initrandom */
 
 int finish_random(int *rstream) {
+    const std::lock_guard<std::mutex> lock(sprng_stream_mutex);
     if (rstream)
         return free_sprng(rstream);
     else
@@ -6736,7 +6762,7 @@ double random_double(int *rstream) {
     if (rstream)
         return sprng(rstream);
     else
-        return sprng(randstream);
+        return sprng(getRandomStream());
 #else /* NO_SPRNG */
     return randomunitintervall();
 #endif /* NO_SPRNG */
@@ -6745,7 +6771,7 @@ double random_double(int *rstream) {
     if (rstream)
         return sprng(rstream);
     else
-        return sprng(randstream);
+        return sprng(getRandomStream());
 #else /* NO_SPRNG */
     int m;
     for (m = 1; m < PP_NumProcs; m++)

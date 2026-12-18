@@ -26,8 +26,9 @@ full alignment. The draw budget and likelihood weights are described in
 
 Use `--tree-qmc-chars` with an alignment alone to supply the graph with
 informative alignment sites. Each informative site contributes evidence
-according to its frequency. This method rejects a substitution model supplied
-with `-m` or `--model`.
+according to its frequency. Ambiguous nucleotide and protein symbols are
+treated as missing states. This method rejects substitution models supplied
+with `-m` or `--model`, along with bootstrap options.
 
 ~~~text
 iqtree3 --tree-qmc -s data/alignment.fasta --tree-qmc-chars
@@ -38,7 +39,9 @@ iqtree3 --tree-qmc -s data/alignment.fasta --tree-qmc-chars
 Use `-p` to supply an IQ-TREE partition file in NEXUS or RAxML format. IQ-TREE
 fits model parameters and branch lengths separately for each locus. An explicit
 `-m MODEL` overrides the model names in the partition file. When `-m` is omitted,
-IQ-TREE uses its usual partition model settings.
+ModelFinder selects a model separately for each partition without a named
+model. RAxML datatype labels such as `DNA` and `BIN` specify the data type and
+leave substitution model selection to ModelFinder.
 
 ### Separate gene trees (default)
 
@@ -119,7 +122,9 @@ The budget is 7,500 draws from 30 through 42 taxa and `floor(n^3 / 10)` from
 43 taxa onward. When the budget equals `choose(n, 4)`, as it does through
 10 taxa, TREE-QMC evaluates every quartet once. Otherwise, it draws sets of
 four distinct taxa uniformly with replacement. Use `--seed NUM` to set the
-random seed.
+random seed. TREE-QMC checks the memory required by the draw buffers before
+allocating them. Use `--mem-limit FACTOR` to limit the budget to a fraction of
+physical memory.
 
 ### Likelihood weights
 

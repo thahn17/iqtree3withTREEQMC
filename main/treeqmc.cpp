@@ -2,6 +2,7 @@
 #include "treeqmc/tree.hpp"
 #include "alignment/alignment.h"
 #include "tree/phylosupertreeunlinked.h"
+#include "utils/timeutil.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,8 +13,40 @@
 #include <random>
 #include <sstream>
 #include <stdexcept>
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 namespace {
+
+#ifdef _WIN32
+bool getFileIdentity(const char *path, BY_HANDLE_FILE_INFORMATION &info) {
+    HANDLE file = CreateFileA(path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    const bool found = GetFileInformationByHandle(file, &info);
+    CloseHandle(file);
+    return found;
+}
+#endif
+
+bool sameFile(const std::string &output, const char *input) {
+    if (output.empty() || !input || !*input)
+        return false;
+    if (output == input)
+        return true;
+#ifdef _WIN32
+    BY_HANDLE_FILE_INFORMATION a{}, b{};
+    return getFileIdentity(output.c_str(), a) && getFileIdentity(input, b) &&
+        a.dwVolumeSerialNumber == b.dwVolumeSerialNumber &&
+        a.nFileIndexHigh == b.nFileIndexHigh && a.nFileIndexLow == b.nFileIndexLow;
+#else
+    struct stat a{}, b{};
+    return stat(output.c_str(), &a) == 0 && stat(input, &b) == 0 &&
+        a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+#endif
+}
 
 std::string inferSpeciesTree(treeqmc::Dict &dict,
                              const std::vector<std::unique_ptr<treeqmc::Tree>> &trees) {
@@ -28,7 +61,8 @@ std::string inferSpeciesTree(treeqmc::Dict &dict,
 enum class CharacterState { Missing, Ancestral, Observed };
 
 CharacterState classifyState(Alignment &alignment, StateType state) {
-    if (state == alignment.STATE_UNKNOWN)
+    if (state == alignment.STATE_UNKNOWN ||
+        ((alignment.seq_type == SEQ_DNA || alignment.seq_type == SEQ_PROTEIN) && state >= alignment.num_states))
         return CharacterState::Missing;
     const std::string symbol = alignment.convertStateBackStr(state);
     if (symbol == "-" || symbol == "?" || symbol == "N")
@@ -77,8 +111,15 @@ std::string inferFromGeneTrees(std::istream &geneTrees, char weighting,
 
 } // namespace
 
+void checkTreeQmcOutputPaths(const Params &params, const char *input) {
+    if (sameFile(params.tree_qmc_output, input) || sameFile(params.tree_qmc_gene_trees_output, input))
+        outError("TREE-QMC output would overwrite an input file. Choose a different --prefix.");
+}
+
 std::string inferTreeQmcFromAlignment(Alignment &alignment) {
     treeqmc::Dict dict;
+    for (size_t taxon = 0; taxon < alignment.getNSeq(); ++taxon)
+        dict.label2index(alignment.getSeqName(taxon));
     std::vector<std::unique_ptr<treeqmc::Tree>> trees;
     std::unordered_map<StateType, CharacterState> state_types;
     std::mt19937 refinementRng(12345);
@@ -146,7 +187,7 @@ void validateQuartetModel(PhyloTree &tree) {
         outError("TREE-QMC quartet scoring requires a fitted reversible model with one branch length per edge");
 }
 
-std::vector<QuartetInfo> drawQuartets(size_t n, int seed) {
+std::vector<QuartetInfo> drawQuartets(size_t n, const Params &params) {
     if (n < 4)
         outError("TREE-QMC quartet sampling requires at least four taxa");
     const long double distinctQuartets = static_cast<long double>(n) * (n - 1) * (n - 2) * (n - 3) / 24.0L;
@@ -158,6 +199,22 @@ std::vector<QuartetInfo> drawQuartets(size_t n, int seed) {
     if (sampleCount >= std::numeric_limits<int64_t>::max() / sizeof(QuartetInfo) ||
         sampleCount >= std::vector<QuartetInfo>().max_size())
         outError("Too many TREE-QMC quartet samples to store");
+
+    const long double physicalMemory = getMemorySize();
+    long double memoryLimit = physicalMemory;
+    if (params.mem_limit_factor > 0)
+        memoryLimit *= params.mem_limit_factor;
+    if (params.lh_mem_save == LM_MEM_SAVE && params.max_mem_size > 0) {
+        const long double requested = params.max_mem_size <= 1
+            ? params.max_mem_size * physicalMemory : params.max_mem_size;
+        if (requested > 0)
+            memoryLimit = memoryLimit > 0 ? std::min(memoryLimit, requested) : requested;
+    }
+    const long double required = sampleCount * (sizeof(QuartetInfo) + sizeof(treeqmc::SampledQuartet));
+    if (memoryLimit > 0 && required >= memoryLimit)
+        outError("TREE-QMC quartet buffers require approximately " +
+                 std::to_string(static_cast<uint64_t>(std::ceil(required / 1048576))) +
+                 " MiB, exceeding the memory budget");
 
     std::vector<QuartetInfo> samples(static_cast<size_t>(sampleCount));
     if (sampleCount == distinctQuartets) {
@@ -176,7 +233,7 @@ std::vector<QuartetInfo> drawQuartets(size_t n, int seed) {
     }
 
     int *stream;
-    init_random(seed, false, &stream);
+    init_random(params.ran_seed, false, &stream);
     for (auto &sample : samples) {
         for (int i = 0; i < 4; ++i) {
             int *end = sample.seqID + i;
@@ -242,9 +299,11 @@ std::vector<double> readTreeWeights(const char *path) {
     return weights;
 }
 
-std::string inferFromPartitionQuartets(PhyloSuperTreeUnlinked &trees, int seed) {
+std::string inferFromPartitionQuartets(PhyloSuperTreeUnlinked &trees, const Params &params) {
     const auto &alignment = static_cast<const SuperAlignment &>(*trees.aln);
-    auto samples = drawQuartets(alignment.getNSeq(), seed);
+    if (alignment.taxa_index.size() != alignment.getNSeq())
+        outError("TREE-QMC quartet scoring requires a taxon map for the partitions");
+    auto samples = drawQuartets(alignment.getNSeq(), params);
     std::cout << "TREE-QMC drew " << samples.size() << " shared quartets for " << trees.size() << " partitions" << std::endl;
     constexpr size_t batchSize = 65536;
     std::vector<QuartetInfo> batch;
@@ -296,7 +355,7 @@ std::string inferFromPartitionQuartets(PhyloSuperTreeUnlinked &trees, int seed) 
 
 std::string inferTreeQmcFromQuartets(PhyloTree &fittedTree) {
     validateQuartetModel(fittedTree);
-    auto samples = drawQuartets(fittedTree.aln->getNSeq(), Params::getInstance().ran_seed);
+    auto samples = drawQuartets(fittedTree.aln->getNSeq(), Params::getInstance());
     QuartetGroups groups{};
     fittedTree.computeQuartetLikelihoods(samples, groups, true);
     return summarizeQuartets(*fittedTree.aln, std::move(samples));
@@ -304,6 +363,9 @@ std::string inferTreeQmcFromQuartets(PhyloTree &fittedTree) {
 
 void summarizeTreeQmcPartitionTrees(PhyloSuperTreeUnlinked &trees, const Params &params) {
     try {
+        for (const PhyloTree *tree : trees)
+            checkTreeQmcOutputPaths(params, tree->aln->aln_file.c_str());
+
         char weighting = 'l';
         if (params.tree_qmc_weighting == "none")
             weighting = 'n';
@@ -317,7 +379,7 @@ void summarizeTreeQmcPartitionTrees(PhyloSuperTreeUnlinked &trees, const Params 
             geneTrees.seekg(0);
         }
         const std::string speciesTree = params.tree_qmc_quartets
-            ? inferFromPartitionQuartets(trees, params.ran_seed)
+            ? inferFromPartitionQuartets(trees, params)
             : inferFromGeneTrees(geneTrees, weighting, readTreeWeights(params.tree_weight_file));
         if (!params.tree_qmc_gene_trees_output.empty()) {
             const std::string &path = params.tree_qmc_gene_trees_output;

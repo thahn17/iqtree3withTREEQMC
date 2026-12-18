@@ -5204,7 +5204,8 @@ void runPhyloAnalysis(Params &params, Checkpoint *checkpoint, IQTree *&tree, Ali
     if (params.partition_file) {
         // Partition model analysis
         if (!align_is_given) {
-            if (params.partition_type == TOPO_UNLINKED) {
+            // TREE-QMC needs the taxon-by-partition map even when no loci share taxa.
+            if (params.partition_type == TOPO_UNLINKED && !params.tree_qmc) {
                 alignment = new SuperAlignmentUnlinked(params);
             } else {
                 alignment = new SuperAlignment(params);

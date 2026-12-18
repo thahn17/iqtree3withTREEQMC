@@ -411,6 +411,9 @@ void SuperAlignment::readPartitionRaxml(const Params &params) {
             if (info.model_name.empty()) {
                 outError("Please give model names in partition file!");
             }
+            const bool data_type_only = info.model_name == "BIN" || info.model_name == "DNA" || info.model_name == "AA" ||
+                info.model_name == "MULTI" || info.model_name == "MORPH" ||
+                info.model_name.substr(0, 6) == "MORPH{" || info.model_name.substr(0, 5) == "CODON";
             if (info.model_name == "BIN") {
                 info.sequence_type = "BIN";
                 info.model_name = "GTR2";
@@ -513,7 +516,9 @@ void SuperAlignment::readPartitionRaxml(const Params &params) {
             }
             part_aln->name = info.name;
             part_aln->position_spec = info.position_spec;
-            part_aln->model_name = info.model_name;
+            // In TREE-QMC, a RAxML datatype alone leaves model selection to ModelFinder.
+            part_aln->model_name = params.tree_qmc && params.model_name.empty() && data_type_only &&
+                !is_ASC && freq == FREQ_UNKNOWN ? "" : info.model_name;
             part_aln->aln_file = info.aln_file;
             part_aln->sequence_type = info.sequence_type;
             part_aln->tree_len = info.tree_len;

@@ -20,6 +20,7 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 #include "iqtree.h"
+#include "utils/randomstream.h"
 #include "phylotreemixlen.h"
 #include "phylosupertree.h"
 #include "phylosupertreeplen.h"
@@ -675,7 +676,7 @@ void IQTree::computeInitialTree(LikelihoodKernel kernel, istream* in) {
                 cout << "Creating fast initial parsimony tree by random order stepwise addition..." << endl;
     //            aln->orderPatternByNumChars();
                 start = getRealTime();
-                score = computeParsimonyTree(params->out_prefix, aln, randstream);
+                score = computeParsimonyTree(params->out_prefix, aln, getRandomStream());
                 cout << getRealTime() - start << " seconds, parsimony score: " << score
                     << " (based on " << aln->num_parsimony_sites << " sites)"<< endl;
                 // already fixed branch length
@@ -804,11 +805,13 @@ void IQTree::initCandidateTreeSet(int nParTrees, int nNNITrees) {
     StrVector pars_trees;
     if (params->start_tree == STT_PARSIMONY && nParTrees >= 1) {
         pars_trees.resize(nParTrees);
+        const bool stablePartitionSeeds = params->tree_qmc && params->partition_file;
+        const int startSeed = stablePartitionSeeds ? random_int(INT_MAX) : params->ran_seed + processID * 1000;
         #pragma omp parallel
         {
-            int *rstream;
-            int ran_seed = params->ran_seed + processID * 1000 + omp_get_thread_num();
-            init_random(ran_seed, false, &rstream);
+            int *rstream = nullptr;
+            if (!stablePartitionSeeds)
+                init_random(startSeed + omp_get_thread_num(), false, &rstream);
             PhyloTree tree;
             if (!constraintTree.empty()) {
                 tree.constraintTree.readConstraint(constraintTree);
@@ -818,10 +821,16 @@ void IQTree::initCandidateTreeSet(int nParTrees, int nNNITrees) {
             tree.rooted = rooted;
             #pragma omp for schedule(dynamic)
             for (int i = 0; i < nParTrees; i++) {
+                // Seed each candidate independently of the thread that builds it.
+                if (stablePartitionSeeds)
+                    init_random((static_cast<int64_t>(startSeed) + i) % INT_MAX, false, &rstream);
                 tree.computeParsimonyTree(nullptr, aln, rstream);
                 pars_trees[i] = tree.getTreeString();
+                if (stablePartitionSeeds)
+                    finish_random(rstream);
             }
-            finish_random(rstream);
+            if (!stablePartitionSeeds)
+                finish_random(rstream);
         }
     }
 #endif
@@ -859,7 +868,7 @@ void IQTree::initCandidateTreeSet(int nParTrees, int nNNITrees) {
 #ifdef _OPENMP
             PhyloTree::readTreeString(pars_trees[treeNr-1]);
 #else
-            computeParsimonyTree(nullptr, aln, randstream);
+            computeParsimonyTree(nullptr, aln, getRandomStream());
 #endif
         } else {
             //Use the tree we've already got!
@@ -1000,7 +1009,7 @@ void IQTree::initCandidateTreeSet(int nParTrees, int nNNITrees) {
         wrapperFixNegativeBranch(true);
         parsimonyTreeString = getTreeString();
     } else {
-        computeParsimonyTree(nullptr, aln, randstream);
+        computeParsimonyTree(nullptr, aln, getRandomStream());
         parsimonyTreeString = getTreeString();
     }
     return parsimonyTreeString;
@@ -3897,7 +3906,7 @@ void IQTree::saveCurrentTree(double cur_logl) {
         init_random(rand_seed + omp_get_thread_num(), false, &rstream);
         #pragma omp for
     #else
-        int *rstream = randstream;
+        int *rstream = getRandomStream();
     #endif
         for (int sample = sample_start; sample < sample_end; sample++) {
             double rell = 0.0;

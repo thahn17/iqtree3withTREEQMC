@@ -7,6 +7,8 @@
 
 #include "phylosupertreeunlinked.h"
 #include "utils/MPIHelper.h"
+#include "utils/randomstream.h"
+#include <climits>
 #include "utils/timeutil.h"
 
 extern ostream cmust;
@@ -175,20 +177,24 @@ pair<int, int> PhyloSuperTreeUnlinked::doNNISearch(bool write_info) {
     double score = 0.0;
 #pragma omp parallel for schedule(dynamic) num_threads(num_threads) if (num_threads > 1) reduction(+: NNIs, NNI_steps, score)
     for (int i = 0; i < size(); i++) {
-        IQTree *part_tree = (IQTree*)at(part_order[i]);
-        Checkpoint *ckp = new Checkpoint;
-        getCheckpoint()->getSubCheckpoint(ckp, part_tree->aln->name);
-        part_tree->setCheckpoint(ckp);
+        const int locus = part_order[i];
+        IQTree *part_tree = (IQTree*)at(locus);
+        ScopedRandomStream stream((static_cast<int64_t>(params->ran_seed) + locus) % INT_MAX);
+        Checkpoint ckp;
+#pragma omp critical
+        {
+            getCheckpoint()->getSubCheckpoint(&ckp, part_tree->aln->name);
+        }
+        part_tree->setCheckpoint(&ckp);
         auto num_NNIs = part_tree->doNNISearch(false);
         NNIs += num_NNIs.first;
         NNI_steps += num_NNIs.second;
         score += part_tree->getCurScore();
 #pragma omp critical
         {
-        getCheckpoint()->putSubCheckpoint(ckp, part_tree->aln->name);
+        getCheckpoint()->putSubCheckpoint(&ckp, part_tree->aln->name);
         getCheckpoint()->dump();
         }
-        delete ckp;
         part_tree->setCheckpoint(getCheckpoint());
     }
 
@@ -217,15 +223,20 @@ double PhyloSuperTreeUnlinked::doTreeSearch() {
 
 #pragma omp parallel for schedule(dynamic) num_threads(num_threads) if (num_threads > 1) reduction(+: tree_lh)
     for (int i = 0; i < size(); i++) {
-        IQTree *part_tree = (IQTree*)at(part_order[i]);
-        Checkpoint *ckp = new Checkpoint;
-        getCheckpoint()->getSubCheckpoint(ckp, part_tree->aln->name);
-        part_tree->setCheckpoint(ckp);
+        const int locus = part_order[i];
+        IQTree *part_tree = (IQTree*)at(locus);
+        ScopedRandomStream stream((static_cast<int64_t>(params->ran_seed) + locus) % INT_MAX);
+        Checkpoint ckp;
+#pragma omp critical
+        {
+            getCheckpoint()->getSubCheckpoint(&ckp, part_tree->aln->name);
+        }
+        part_tree->setCheckpoint(&ckp);
         double score = part_tree->doTreeSearch();
         tree_lh += score;
 #pragma omp critical
         {
-            getCheckpoint()->putSubCheckpoint(ckp, part_tree->aln->name);
+            getCheckpoint()->putSubCheckpoint(&ckp, part_tree->aln->name);
             getCheckpoint()->dump();
             cmust << "Partition " << part_tree->aln->name
                  << " / Iterations: " << part_tree->stop_rule.getCurIt()
@@ -233,7 +244,6 @@ double PhyloSuperTreeUnlinked::doTreeSearch() {
                  << " / Time: " << convert_time(getRealTime() - params->start_real_time)
                  << endl;
         }
-        delete ckp;
         part_tree->setCheckpoint(getCheckpoint());
     }
 
@@ -277,7 +287,7 @@ void PhyloSuperTreeUnlinked::writeUFBootTrees(Params &params) {
             // change the taxa name from ID to real name
             trees[i]->getOrderedTaxa(taxa);
             for (j = 0; j < taxa.size(); j++)
-                taxa[j]->name = aln->getSeqName(taxa[j]->id);
+                taxa[j]->name = (*tree)->aln->getSeqName(taxa[j]->id);
             if (removed_seqs.size() > 0) {
                 // reinsert removed seqs into each tree
                 trees[i]->insertTaxa(removed_seqs, twin_seqs);
