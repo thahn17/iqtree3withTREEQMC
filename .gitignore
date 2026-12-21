@@ -28,6 +28,13 @@ cmake-build-debug/
 *.log
 /.vs/
 example/
+# CPack installs these four IQ-TREE examples from a clean checkout.
+!/example/
+/example/*
+!/example/models.nex
+!/example/example.phy
+!/example/example.nex
+!/example/example.cf
 !/cmaple/example/
 zlib-1.2.7/
 !/cmaple/libraries/zlib-1.2.7/

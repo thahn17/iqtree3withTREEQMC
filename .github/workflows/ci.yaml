@@ -106,6 +106,8 @@ jobs:
   build-linux-aarch64:
     name: Linux aarch64
     runs-on: ubuntu-22.04-arm
+    env:
+      CARGO_BUILD_JOBS: "1"
 
     steps:
       - name: Checkout
@@ -129,9 +131,9 @@ jobs:
         run: |
           mkdir build
           cd build
-          cmake .. -DIQTREE_FLAGS=static -DUSE_MUTSEL=ON 
-          make -j
-          make package
+          cmake .. -DIQTREE_FLAGS=static -DUSE_MUTSEL=ON
+          cmake --build . --parallel 2
+          cmake --build . --target package --parallel 2
           file iqtree3 | grep aarch64
 
       - name: Upload Built Binary
@@ -401,12 +403,18 @@ jobs:
           :success
           echo LLVM installed successfully.
 
-      - name: Download and Extract Boost 1.84.0
+      - name: Install Boost 1.84.0 headers
         shell: pwsh
         run: |
-          curl -L -o boost.tar.gz https://github.com/MarkusJx/prebuilt-boost/releases/download/1.84.0/boost-1.84.0-windows-2022-mingw-static-x86.tar.gz
-          tar -xzf boost.tar.gz
-          mv boost C:/local/boost
+          $archive = Join-Path $env:RUNNER_TEMP 'boost_1_84_0.zip'
+          $boostRoot = Join-Path $env:RUNNER_TEMP 'boost_1_84_0'
+          curl.exe --fail --location --retry 3 --output $archive https://archives.boost.io/release/1.84.0/source/boost_1_84_0.zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP -Force -ErrorAction Stop
+          if (!(Test-Path (Join-Path $boostRoot 'boost/version.hpp') -PathType Leaf)) {
+            throw 'Boost archive did not contain the expected headers.'
+          }
+          "IQTREE_BOOST_INCLUDE=$boostRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Install Eigen3
         shell: cmd
@@ -432,8 +440,8 @@ jobs:
             -DCMAKE_C_FLAGS="--target=x86_64-pc-windows-gnu --sysroot=C:/mingw64 -B C:/mingw64/bin" ^
             -DCMAKE_CXX_FLAGS="--target=x86_64-pc-windows-gnu --sysroot=C:/mingw64 -B C:/mingw64/bin" ^
             -DCMAKE_MAKE_PROGRAM=mingw32-make ^
-            -DBoost_INCLUDE_DIR="C:/local/boost/include" ^
-            -DBoost_LIBRARY_DIRS="C:/local/boost/lib" ^
+            -DBoost_NO_BOOST_CMAKE=ON ^
+            -DBoost_INCLUDE_DIR="%IQTREE_BOOST_INCLUDE%" ^
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ^
             -DIQTREE_FLAGS="static" ..
           if errorlevel 1 exit /b 1
@@ -444,9 +452,6 @@ jobs:
           cmake --build . --parallel 2
           if errorlevel 1 exit /b 1
           cmake --build . --target package --parallel 2
-        env:
-          BOOST_ROOT: "C:/local/boost"
-
       - name: Check File Arch
         shell: bash
         run: |
