@@ -19,6 +19,8 @@ jobs:
     env:
       # Disable glibc tcache to make peak RSS deterministic across runs.
       GLIBC_TUNABLES: glibc.malloc.tcache_count=0
+      # Cargo can run alongside a C++ compiler in the CMake build.
+      CARGO_BUILD_JOBS: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -63,8 +65,8 @@ jobs:
           mkdir build
           cd build
           cmake .. -DUSE_MUTSEL=ON -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DIQTREE_FLAGS=static -DCMAKE_C_COMPILER=$(which clang-${{ matrix.clang-version }}) -DCMAKE_CXX_COMPILER=$(which clang++-${{ matrix.clang-version }})
-          make -j
-          make package
+          cmake --build . --parallel 2
+          cmake --build . --target package --parallel 2
           file iqtree3 | grep x86-64
           file iqtree*.tar.gz | grep gzip
 
@@ -203,6 +205,8 @@ jobs:
   build-macos-x86_64:
     name: Mac OS x86-64
     runs-on: macos-15-intel # replaces deprecated macos-13
+    env:
+      CARGO_BUILD_JOBS: "1"
 
     steps:
       - name: Checkout
@@ -228,8 +232,8 @@ jobs:
           export CPPFLAGS="-I/usr/local/opt/libomp/include"
           export CXXFLAGS="-I/usr/local/opt/libomp/include"
           cmake .. -DUSE_MUTSEL=ON -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DEIGEN3_INCLUDE_DIR=$(brew --prefix eigen)/include/eigen3
-          make -j
-          make package
+          cmake --build . --parallel 2
+          cmake --build . --target package --parallel 2
           file iqtree3 | grep x86_64
           file iqtree*.zip | grep Zip
 
@@ -368,6 +372,8 @@ jobs:
   build-windows-x86-64:
     name: Windows x86-64
     runs-on: windows-2022
+    env:
+      CARGO_BUILD_JOBS: "1"
 
     steps:
       - name: Checkout
@@ -430,12 +436,14 @@ jobs:
             -DBoost_LIBRARY_DIRS="C:/local/boost/lib" ^
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ^
             -DIQTREE_FLAGS="static" ..
-            
+          if errorlevel 1 exit /b 1
+
           type CMakeFiles\iqtree3.dir\link.txt
           type CMakeFiles\iqtree3.dir\linkLibs.rsp
 
-          make -j
-          make package
+          cmake --build . --parallel 2
+          if errorlevel 1 exit /b 1
+          cmake --build . --target package --parallel 2
         env:
           BOOST_ROOT: "C:/local/boost"
 
