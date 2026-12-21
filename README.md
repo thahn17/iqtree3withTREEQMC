@@ -34,7 +34,7 @@ Key features of IQ-TREE
     allows to simulate sequence alignments under more realistic models than
     Seq-Gen and INDELible ([Ly-Trong et al., 2023]).
 * __Phylogenetic testing__: Several fast branch tests like SH-aLRT and aBayes test ([Anisimova et al., 2011]) and tree topology tests like the approximately unbiased (AU) test ([Shimodaira, 2002]).
-* __Species tree inference__: Infer species trees from sampled alignment quartets or from maximum likelihood gene trees inferred for each partition with TREE-QMC ([Han and Molloy, 2023]). IQ-TREE supplies likelihood weights for sampled quartets and supports branch length, bootstrap support, or hybrid weights for gene tree quartets with weighted TREE-QMC ([Han and Molloy, 2025]).
+* __Quartet-based inference__: Infer species trees from sampled alignment quartets or from maximum likelihood gene trees inferred for each partition, or infer gene trees directly, with TREE-QMC ([Han and Molloy, 2023]). IQ-TREE supplies likelihood weights for sampled quartets and supports branch length, bootstrap support, or hybrid weights for gene tree quartets with weighted TREE-QMC ([Han and Molloy, 2025]). 
 
 
 The strength of IQ-TREE is the availability of a wide variety of phylogenetic models:
