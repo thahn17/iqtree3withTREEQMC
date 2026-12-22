@@ -81,7 +81,7 @@ jobs:
 
       - name: Run benchmarks with IQ-TREE 2 (baseline)
         run: |
-          chmod +x test_scripts/test_iqtree.sh
+          chmod +x test_scripts/test_iqtree.sh test_scripts/iqtree2/Linux-intel/iqtree2
           ./test_scripts/test_iqtree.sh test_scripts/iqtree2/Linux-intel/iqtree2 time_log_iqtree2.tsv test_scripts/test_data/iqtree2_out
 
       - name: Run benchmarks with IQ-TREE 3
@@ -145,7 +145,7 @@ jobs:
 
       - name: Run benchmarks with IQ-TREE 2 (baseline)
         run: |
-          chmod +x test_scripts/test_iqtree.sh
+          chmod +x test_scripts/test_iqtree.sh test_scripts/iqtree2/Linux-arm/iqtree2
           ./test_scripts/test_iqtree.sh test_scripts/iqtree2/Linux-arm/iqtree2 time_log_iqtree2.tsv test_scripts/test_data/iqtree2_out
 
       - name: Run benchmarks with IQ-TREE 3
@@ -273,6 +273,8 @@ jobs:
   build-macos-arm:
     name: Mac OS ARM64
     runs-on: macos-15
+    env:
+      CARGO_BUILD_JOBS: "1"
 
     steps:
       - name: Checkout
@@ -298,8 +300,8 @@ jobs:
           export CPPFLAGS="-I/opt/homebrew/opt/libomp/include"
           export CXXFLAGS="-I/opt/homebrew/opt/libomp/include"
           cmake .. -DUSE_MUTSEL=ON -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DEIGEN3_INCLUDE_DIR=$(brew --prefix eigen)/include/eigen3
-          make -j
-          make package
+          cmake --build . --parallel 2
+          cmake --build . --target package --parallel 2
           file iqtree3 | grep arm64
           file iqtree*.zip | grep Zip
 
@@ -465,6 +467,11 @@ jobs:
           name: Windows x86-64
           path: build/iqtree*.zip
           if-no-files-found: error
+
+      - name: Make the OpenMP runtime available to the Windows benchmarks
+        shell: pwsh
+        run: |
+          Join-Path $env:GITHUB_WORKSPACE 'lib' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Run benchmarks with IQ-TREE 2 (baseline)
         shell: pwsh
